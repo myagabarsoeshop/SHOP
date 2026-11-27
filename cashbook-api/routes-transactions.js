@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE 3 OF 5: cashbook-api/routes-transactions.js
 // PURCHASES (STOCK-IN + OWN PRODUCTION + SUPPLIER PAYABLE) & POS SALES
-// Version: 4.1.1 (Ledger-Backed Stock Movements, Strict RBAC & Atomic CHECK Rollback)
+// Version: 4.2.0 (Warehouse POS Guard & Auto Code-128 SKU/Barcode on Purchase)
 // =============================================================================
 
 import {
@@ -17,6 +17,8 @@ import {
     can,
     requirePermission,
     resolveBranchId,
+    isWarehouseBranch,
+    generateProductCodes,
     logAudit,
     generateUniqueInvoice,
     createStockMovementStmt
@@ -262,12 +264,19 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
 
             if (item.is_new && item.new_product) {
                 const np = item.new_product;
+                const { sku, barcode } = await generateProductCodes(
+                    env.DB,
+                    np.category,
+                    np.sku,
+                    np.barcode
+                );
+
                 const prodRes = await env.DB.prepare(`
                     INSERT INTO products (sku, barcode, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).bind(
-                    np.sku && String(np.sku).trim() !== "" ? String(np.sku).trim() : null,
-                    np.barcode && String(np.barcode).trim() !== "" ? String(np.barcode).trim() : null,
+                    sku,
+                    barcode,
                     String(np.category).trim(),
                     String(np.item_name ?? np.itemName).trim(),
                     np.pattern ? String(np.pattern).trim() : null,
@@ -581,7 +590,7 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
         return jsonResponse({ message: "စာရင်း ပြင်ဆင်ပြီး စတော့၊ Movement Ledger၊ ငွေစာရင်းနှင့် ပွဲရုံအကြွေးပါ ပြန်လည်ညှိနှိုင်းပြီးပါပြီ" });
     }
 
-    // PURCHASES VOID / SOFT-DELETE (FULL ATOMIC REVERSAL + PURCHASE_VOID_OUT MOVEMENT)
+    // PURCHASES VOID / SOFT-DELETE
     if (path.startsWith("/api/purchases/") && method === "DELETE") {
         requirePermission(auth, "purchase.void", "အဝယ်ဘောင်ချာ ပယ်ဖျက်ခွင့် မရှိပါ");
 
@@ -627,7 +636,6 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
         const today = getMyanmarTodayDate();
         const batchRollback = [];
 
-        // Omit `AND quantity >= ?` so concurrent underflow triggers CHECK(quantity >= 0) and rolls back entire batch
         items.forEach(it => {
             const revQty = roundQty(it.quantity);
             batchRollback.push(
@@ -688,7 +696,7 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
     }
 
     // =========================================================================
-    // 2. POS CHECKOUT, SPLIT PAYMENT & VOID/REFUND SALES (SECURITY HARDENED)
+    // 2. POS CHECKOUT, SPLIT PAYMENT & VOID/REFUND SALES
     // =========================================================================
     if (path === "/api/pos/sales" && method === "GET") {
         requirePermission(auth, "pos.sale");
@@ -778,6 +786,15 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
             isWrite: true,
             strictStaffCheck: true
         });
+
+        // Warehouse Guard: Main Warehouse cannot sell directly via POS
+        if (await isWarehouseBranch(env.DB, branchId)) {
+            return errorResponse(
+                "ပင်မ ဂိုဒေါင် (Main Warehouse) မှ Sale Counter (POS) အရောင်းဘောင်ချာ ဖွင့်၍ မရပါ။ ဆိုင်ခွဲများသို့ Stock Transfer ဖြင့်သာ ပို့ဆောင်ပါ။",
+                400
+            );
+        }
+
         const customerId = body.customer_id ?? body.customerId ?? null;
         const saleType = body.sale_type ?? body.saleType ?? "retail";
         const items = Array.isArray(body.items) ? body.items : [];
@@ -922,7 +939,6 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
                     INSERT INTO sale_items (sale_id, product_id, quantity, unit_price, cost_price, subtotal)
                     VALUES (${saleIdSubquery}, ?, ?, ?, ?, ?)
                 `).bind(invoiceNo, item.productId, item.quantity, item.unitPrice, item.costPrice, item.subtotal),
-                // Omit `AND quantity >= ?` so concurrent overselling hits CHECK(quantity >= 0) and rolls back entire batch
                 env.DB.prepare(`
                     UPDATE branch_inventory
                     SET quantity = quantity - ?, updated_at = CURRENT_TIMESTAMP
@@ -988,7 +1004,7 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
         }
     }
 
-    // POS SALE VOID / CANCEL (SOFT-DELETE WITH FULL ATOMIC REVERSAL, SALE_VOID_IN MOVEMENT & AUDIT LOG)
+    // POS SALE VOID / CANCEL
     if ((path.startsWith("/api/pos/sales/") || path.startsWith("/api/sales/")) && method === "DELETE") {
         requirePermission(auth, "pos.void", "အရောင်းဘောင်ချာ ပယ်ဖျက်ခွင့် (Void) မရှိပါ");
 

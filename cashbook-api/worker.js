@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE 5 OF 5: cashbook-api/worker.js
 // MAIN WORKER ENTRYPOINT, AUTH, LEDGER STOCK REPORT, DASHBOARD & CRON JOBS
-// Version: 4.1.0 (Ledger-Backed Stock Report, Nightly Reconciliation & RBAC)
+// Version: 4.2.0 (Warehouse vs Shops Dashboard, Opening Col & Group Reports)
 // =============================================================================
 
 import {
@@ -87,7 +87,7 @@ export default {
                 const query = `
                     SELECT u.id, u.branch_id, u.username, u.full_name, u.role, u.password_hash,
                            COALESCE(u.token_version, 1) AS token_version,
-                           b.code AS branch_code, b.name AS branch_name
+                           b.code AS branch_code, b.name AS branch_name, b.type AS branch_type
                     FROM users u
                     LEFT JOIN branches b ON u.branch_id = b.id
                     WHERE LOWER(u.username) = LOWER(?) AND u.is_active = 1
@@ -121,7 +121,8 @@ export default {
                         role: normalizedRole,
                         branchId: user.branch_id || 1,
                         branchCode: user.branch_code || "MAIN",
-                        branchName: user.branch_name || "Main Home Shop"
+                        branchName: user.branch_name || "Main Home Shop",
+                        branchType: user.branch_type || "main_hub"
                     },
                     message: "Login အောင်မြင်ပါသည်"
                 });
@@ -138,7 +139,7 @@ export default {
             const currentUserId = Number(auth.uid);
             const userBranchId = Number(auth.branch_id || 1);
 
-            // 2.1. Password Change (Self) - Increments token_version & never stores plaintext
+            // 2.1. Password Change (Self)
             if (path === "/api/auth/change-password" && method === "POST") {
                 const body = await request.json().catch(() => ({}));
                 const { oldPassword, newPassword } = body;
@@ -178,7 +179,7 @@ export default {
 
                 const { results } = await env.DB.prepare(`
                     SELECT u.id, u.username, u.full_name, u.phone, u.role, u.branch_id, u.is_active,
-                           b.name AS branch_name, b.code AS branch_code
+                           b.name AS branch_name, b.code AS branch_code, b.type AS branch_type
                     FROM users u
                     LEFT JOIN branches b ON u.branch_id = b.id
                     WHERE u.is_active = 1
@@ -207,7 +208,7 @@ export default {
                     return errorResponse("Username၊ အမည်အပြည့်အစုံနှင့် စကားဝှက် (အနည်းဆုံး ၆ လုံး) လိုအပ်ပါသည်", 400);
                 }
                 if ((role === "branch_manager" || role === "cashier") && (!branchId || branchId <= 0)) {
-                    return errorResponse("Branch Manager နှင့် Cashier အတွက် သက်ဆိုင်ရာ ဆိုင်ခွဲ (branch_id) မဖြစ်မနေ သတ်မှတ်ပေးရပါမည်", 400);
+                    return errorResponse("Branch Manager နှင့် Cashier အတွက် သက်ဆိုင်ရာ ဆိုင်ခွဲ/ဂိုဒေါင် (branch_id) မဖြစ်မနေ သတ်မှတ်ပေးရပါမည်", 400);
                 }
 
                 const dupUser = await env.DB.prepare("SELECT id FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1").bind(username).first();
@@ -254,7 +255,7 @@ export default {
                 const isActive = body.is_active !== undefined ? (Number(body.is_active) ? 1 : 0) : existing.is_active;
 
                 if ((role === "branch_manager" || role === "cashier") && (!branchId || branchId <= 0)) {
-                    return errorResponse("Branch Manager နှင့် Cashier အတွက် သက်ဆိုင်ရာ ဆိုင်ခွဲ (branch_id) မဖြစ်မနေ သတ်မှတ်ပေးရပါမည်", 400);
+                    return errorResponse("Branch Manager နှင့် Cashier အတွက် သက်ဆိုင်ရာ ဆိုင်ခွဲ/ဂိုဒေါင် (branch_id) မဖြစ်မနေ သတ်မှတ်ပေးရပါမည်", 400);
                 }
 
                 await env.DB.prepare(`
@@ -329,35 +330,55 @@ export default {
             if (finResponse) return finResponse;
 
             // =================================================================
-            // 3. MONTHLY 12-MONTH STOCK REPORT FROM STOCK_MOVEMENTS (Spec Section 7)
-            // Reconstructed in a SINGLE SQL QUERY from stock_movements ledger
+            // 3. MONTHLY 12-MONTH STOCK REPORT FROM STOCK_MOVEMENTS
+            // Supports ALL, WAREHOUSE, SHOPS, or Specific Branch + Garments/Yarns Filter
             // =================================================================
             if (path === "/api/reports/monthly-stock" && method === "GET") {
                 requirePermission(auth, "report.monthly_stock", "Stock Report ကြည့်ရှုခွင့် မရှိပါ");
 
                 const year = getQueryYear(url);
-                const requestedBranch = url.searchParams.get("branch_id");
-                const resolvedBranch = resolveBranchId(auth, requestedBranch, { allowAllForAdmin: true });
-                const isSpecificBranch = resolvedBranch !== "ALL";
-                const branchIdNum = isSpecificBranch ? Number(resolvedBranch) : null;
+                const rawBranchParam = String(url.searchParams.get("branch_id") || "").trim().toUpperCase();
+                const itemGroup = String(url.searchParams.get("item_group") || "all").trim().toLowerCase();
                 const canViewCost = can(auth, "product.view_cost");
+                const canViewAll = can(auth, "dashboard.admin_metrics");
 
+                let branchWhere = "";
+                const sqlBindings = [];
                 const yearStart = `${year}-01-01`;
                 const yearEnd = `${year}-12-31`;
 
-                // Single SQL Query using CTE over stock_movements indexed by (branch_id, product_id, effective_date)
-                const branchWhere = isSpecificBranch
-                    ? `WHERE sm.branch_id = ? AND sm.effective_date <= '${yearEnd}'`
-                    : `WHERE sm.effective_date <= '${yearEnd}'`;
+                if (canViewAll && rawBranchParam === "WAREHOUSE") {
+                    branchWhere = `WHERE sm.effective_date <= '${yearEnd}' AND sm.branch_id IN (SELECT id FROM branches WHERE type = 'warehouse' AND is_active = 1)`;
+                } else if (canViewAll && rawBranchParam === "SHOPS") {
+                    branchWhere = `WHERE sm.effective_date <= '${yearEnd}' AND sm.branch_id IN (SELECT id FROM branches WHERE type != 'warehouse' AND is_active = 1)`;
+                } else {
+                    const resolvedBranch = resolveBranchId(auth, rawBranchParam || null, { allowAllForAdmin: true });
+                    if (resolvedBranch === "ALL") {
+                        branchWhere = `WHERE sm.effective_date <= '${yearEnd}'`;
+                    } else {
+                        branchWhere = `WHERE sm.branch_id = ? AND sm.effective_date <= '${yearEnd}'`;
+                        sqlBindings.push(Number(resolvedBranch));
+                    }
+                }
+
+                let productGroupClause = "WHERE p.is_active = 1";
+                if (itemGroup === "yarns") {
+                    productGroupClause += " AND (p.category = 'ချည်' OR p.category LIKE 'ချည်%')";
+                } else if (itemGroup === "garments") {
+                    productGroupClause += " AND NOT (p.category = 'ချည်' OR p.category LIKE 'ချည်%')";
+                }
 
                 const singleReportSql = `
                     WITH agg_movements AS (
                         SELECT 
                             sm.product_id,
-                            SUM(CASE WHEN sm.effective_date < '${yearStart}' THEN sm.quantity ELSE 0 END) AS year_opening,
-                            SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.quantity > 0 THEN sm.quantity ELSE 0 END) AS year_total_in,
+                            SUM(CASE 
+                                WHEN sm.effective_date < '${yearStart}' THEN sm.quantity
+                                WHEN sm.effective_date >= '${yearStart}' AND sm.movement_type = 'OPENING' THEN sm.quantity
+                                ELSE 0 
+                            END) AS year_opening_total,
+                            SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.movement_type != 'OPENING' AND sm.quantity > 0 THEN sm.quantity ELSE 0 END) AS year_total_in,
                             SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.quantity < 0 THEN ABS(sm.quantity) ELSE 0 END) AS year_total_out,
-                            SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.movement_type = 'OPENING' THEN sm.quantity ELSE 0 END) AS year_opening_added,
                             SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.movement_type = 'ADJUSTMENT_IN' THEN sm.quantity ELSE 0 END) AS year_adj_in,
                             SUM(CASE WHEN sm.effective_date >= '${yearStart}' AND sm.movement_type = 'ADJUSTMENT_OUT' THEN ABS(sm.quantity) ELSE 0 END) AS year_adj_out,
                             SUM(CASE WHEN sm.effective_date <= '${year}-01-31' THEN sm.quantity ELSE 0 END) AS m1,
@@ -378,10 +399,9 @@ export default {
                     )
                     SELECT 
                         p.id, p.sku, p.barcode, p.category, p.item_name, p.cost_price,
-                        COALESCE(am.year_opening, 0) AS opening_balance,
+                        COALESCE(am.year_opening_total, 0) AS opening_stock,
                         COALESCE(am.year_total_in, 0) AS total_in,
                         COALESCE(am.year_total_out, 0) AS total_out,
-                        COALESCE(am.year_opening_added, 0) AS opening_added,
                         COALESCE(am.year_adj_in, 0) AS adjustment_in,
                         COALESCE(am.year_adj_out, 0) AS adjustment_out,
                         COALESCE(am.m1, 0) AS m1,
@@ -398,12 +418,12 @@ export default {
                         COALESCE(am.m12, 0) AS m12
                     FROM products p
                     LEFT JOIN agg_movements am ON p.id = am.product_id
-                    WHERE p.is_active = 1
+                    ${productGroupClause}
                     ORDER BY p.category ASC, p.item_name ASC
                 `;
 
-                const stmt = isSpecificBranch
-                    ? env.DB.prepare(singleReportSql).bind(branchIdNum)
+                const stmt = sqlBindings.length > 0
+                    ? env.DB.prepare(singleReportSql).bind(...sqlBindings)
                     : env.DB.prepare(singleReportSql);
 
                 const { results } = await stmt.all();
@@ -419,7 +439,8 @@ export default {
                         barcode: row.barcode,
                         category: row.category,
                         item_name: row.item_name,
-                        opening_balance: roundQty(row.opening_balance || 0),
+                        opening_stock: roundQty(row.opening_stock || 0),
+                        opening_balance: roundQty(row.opening_stock || 0),
                         total_in: roundQty(row.total_in || 0),
                         total_out: roundQty(row.total_out || 0),
                         current_balance: roundQty(row.m12 || 0),
@@ -452,7 +473,7 @@ export default {
             }
 
             // =================================================================
-            // 3.1. STOCK RECONCILIATION CHECK API (Spec Section 2.3)
+            // 3.1. STOCK RECONCILIATION CHECK API
             // =================================================================
             if (path === "/api/system/reconcile-stock" && method === "GET") {
                 requirePermission(auth, "opening.approve", "Stock Reconciliation စစ်ဆေးခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
@@ -481,7 +502,7 @@ export default {
             }
 
             // =================================================================
-            // 4. DUAL-MODE DASHBOARD SUMMARY (RBAC, APPROVAL QUEUE & D1 META)
+            // 4. DUAL-MODE DASHBOARD SUMMARY (Warehouse vs Shops & Yarn vs Garment)
             // =================================================================
             if (path === "/api/dashboard/summary" && method === "GET") {
                 const year = getQueryYear(url);
@@ -657,7 +678,7 @@ export default {
                         ORDER BY quantity DESC LIMIT 6
                     `).bind(...salesBindings),
 
-                    env.DB.prepare("SELECT id, name FROM branches WHERE is_active = 1 ORDER BY id ASC"),
+                    env.DB.prepare("SELECT id, code, name, type FROM branches WHERE is_active = 1 ORDER BY id ASC"),
 
                     env.DB.prepare(`
                         SELECT branch_id,
@@ -671,7 +692,10 @@ export default {
                     `),
 
                     env.DB.prepare(`
-                        SELECT bi.branch_id, COALESCE(SUM(bi.quantity * p.cost_price), 0) AS stock_value
+                        SELECT bi.branch_id,
+                               COALESCE(SUM(bi.quantity * p.cost_price), 0) AS stock_value,
+                               COALESCE(SUM(CASE WHEN p.category = 'ချည်' OR p.category LIKE 'ချည်%' THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS yarn_stock_value,
+                               COALESCE(SUM(CASE WHEN NOT (p.category = 'ချည်' OR p.category LIKE 'ချည်%') THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS garment_stock_value
                         FROM branch_inventory bi
                         JOIN products p ON bi.product_id = p.id
                         WHERE p.is_active = 1
@@ -680,9 +704,9 @@ export default {
 
                     env.DB.prepare(`
                         SELECT 
-                            (SELECT COUNT(id) FROM opening_stock_counts WHERE status = 'submitted') AS pending_openings,
                             (SELECT COUNT(id) FROM stock_adjustments WHERE status = 'submitted') AS pending_adjustments,
-                            (SELECT COUNT(id) FROM stock_transfers WHERE status IN ('pending', 'dispatched')) AS active_transfers
+                            (SELECT COUNT(id) FROM stock_transfers WHERE status = 'pending') AS pending_transfers,
+                            (SELECT COUNT(id) FROM stock_transfers WHERE status = 'dispatched') AS dispatched_transfers
                     `)
                 ];
 
@@ -704,7 +728,7 @@ export default {
                     branchesRes,
                     branchCashGroupRes,
                     branchStockGroupRes,
-                    approvalQueueRes
+                    queueRes
                 ] = allResults;
 
                 const todaySalesRow = (todaySalesRes.results || [])[0] || {};
@@ -714,7 +738,7 @@ export default {
                 const opexRow = (opexRes.results || [])[0] || {};
                 const debtRow = (debtRes.results || [])[0] || {};
                 const stockValRow = (stockValRes.results || [])[0] || {};
-                const approvalRow = (approvalQueueRes.results || [])[0] || {};
+                const queueRow = (queueRes.results || [])[0] || {};
 
                 const staffMetrics = {
                     today_cash: roundKyat(todaySalesRow.today_cash || 0),
@@ -742,14 +766,42 @@ export default {
                 const totalDebt = roundKyat(debtRow.total_debt || 0);
                 const totalPayable = roundKyat(debtRow.total_payable || 0);
 
-                const branchMetrics = (branchesRes.results || []).map(b => ({
-                    id: b.id,
-                    name: b.name,
-                    cash_net: roundKyat(cashByBranch[b.id]?.cash_net || 0),
-                    bank_net: roundKyat(cashByBranch[b.id]?.bank_net || 0),
-                    stock_value: roundKyat(stockByBranch[b.id]?.stock_value || 0),
-                    outstanding_debt: totalDebt
-                }));
+                let warehouseTotal = 0;
+                let warehouseYarn = 0;
+                let warehouseGarment = 0;
+                let shopsTotal = 0;
+                let shopsYarn = 0;
+                let shopsGarment = 0;
+
+                const branchMetrics = (branchesRes.results || []).map(b => {
+                    const sRow = stockByBranch[b.id] || {};
+                    const stockVal = roundKyat(sRow.stock_value || 0);
+                    const yarnVal = roundKyat(sRow.yarn_stock_value || 0);
+                    const garmentVal = roundKyat(sRow.garment_stock_value || 0);
+
+                    if (String(b.type || "").toLowerCase() === "warehouse") {
+                        warehouseTotal += stockVal;
+                        warehouseYarn += yarnVal;
+                        warehouseGarment += garmentVal;
+                    } else {
+                        shopsTotal += stockVal;
+                        shopsYarn += yarnVal;
+                        shopsGarment += garmentVal;
+                    }
+
+                    return {
+                        id: b.id,
+                        code: b.code,
+                        name: b.name,
+                        type: b.type || "branch",
+                        cash_net: roundKyat(cashByBranch[b.id]?.cash_net || 0),
+                        bank_net: roundKyat(cashByBranch[b.id]?.bank_net || 0),
+                        stock_value: stockVal,
+                        yarn_stock_value: yarnVal,
+                        garment_stock_value: garmentVal,
+                        outstanding_debt: totalDebt
+                    };
+                });
 
                 const adminMetrics = {
                     total_revenue: totalRev,
@@ -759,13 +811,24 @@ export default {
                     total_outstanding_debt: totalDebt,
                     total_payable: totalPayable,
                     total_stock_value: roundKyat(stockValRow.total_stock_value || 0),
+                    warehouse_summary: {
+                        total_stock_value: warehouseTotal,
+                        yarn_stock_value: warehouseYarn,
+                        garment_stock_value: warehouseGarment
+                    },
+                    shops_summary: {
+                        total_stock_value: shopsTotal,
+                        yarn_stock_value: shopsYarn,
+                        garment_stock_value: shopsGarment
+                    },
                     expense_breakdown: expBreakdownRes.results || [],
                     top_selling_items: topItemsRes.results || [],
                     branch_metrics: branchMetrics,
                     approval_queue: {
-                        pending_openings: Number(approvalRow.pending_openings || 0),
-                        pending_adjustments: Number(approvalRow.pending_adjustments || 0),
-                        active_transfers: Number(approvalRow.active_transfers || 0)
+                        pending_adjustments: Number(queueRow.pending_adjustments || 0),
+                        pending_transfers: Number(queueRow.pending_transfers || 0),
+                        dispatched_transfers: Number(queueRow.dispatched_transfers || 0),
+                        active_transfers: Number(queueRow.pending_transfers || 0) + Number(queueRow.dispatched_transfers || 0)
                     }
                 };
 
@@ -777,7 +840,7 @@ export default {
             }
 
             // =================================================================
-            // 5. DATE-BOUNDED JSON BACKUP DOWNLOAD (ADMIN ONLY - Spec Section 8.4)
+            // 5. DATE-BOUNDED JSON BACKUP DOWNLOAD (ADMIN ONLY)
             // =================================================================
             if (path === "/api/system/backup-json" && method === "GET") {
                 requirePermission(auth, "system.backup", "Backup ဒေါင်းလုဒ်ဆွဲခွင့်ကို Admin သာ ခွင့်ပြုပါသည်");

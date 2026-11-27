@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/core/state.js 
+// FILE: cashbook-frontend/js/core/state.js
 // GLOBAL APPLICATION STATE, RBAC PERMISSION HELPERS & STRICT BRANCH SCOPING
-// Version: 4.1.0 (Fixes ALL->Branch 1 Bug, Enforces branch_manager & RBAC)
+// Version: 4.2.0 (Adds Warehouse Type State & Cashier Stock Entry Permissions)
 // =============================================================================
 
 function safeParse(key) {
@@ -22,7 +22,7 @@ export function normalizeRole(rawRole) {
 }
 
 /**
- * Frontend UX Permission Matrix (Matches Backend utils.js Spec 3.2)
+ * Frontend UX Permission Matrix (Matches Backend utils.js v4.2.0)
  */
 const FRONTEND_PERMISSIONS = {
     "product.create": ["admin", "finance"],
@@ -31,13 +31,15 @@ const FRONTEND_PERMISSIONS = {
     "product.bulk_import": ["admin", "finance"],
     "product.view_cost": ["admin", "finance", "branch_manager"],
 
-    "opening.create": ["admin", "finance", "branch_manager"],
-    "opening.submit": ["admin", "finance", "branch_manager"],
+    // All staff (including cashier) can enter opening stock directly without approval wait
+    "opening.create": ["admin", "finance", "branch_manager", "cashier"],
+    "opening.submit": ["admin", "finance", "branch_manager", "cashier"],
+    "opening.delete": ["admin", "finance", "branch_manager", "cashier"],
     "opening.approve": ["admin", "finance"],
     "opening.reject": ["admin", "finance"],
 
-    "adjustment.create": ["admin", "finance", "branch_manager"],
-    "adjustment.submit": ["admin", "finance", "branch_manager"],
+    "adjustment.create": ["admin", "finance", "branch_manager", "cashier"],
+    "adjustment.submit": ["admin", "finance", "branch_manager", "cashier"],
     "adjustment.approve": ["admin", "finance"],
     "adjustment.approve_high_value": ["admin"],
     "adjustment.reject": ["admin", "finance"],
@@ -48,7 +50,7 @@ const FRONTEND_PERMISSIONS = {
     "transfer.cancel": ["admin", "finance", "branch_manager"],
 
     "waste.create": ["admin", "finance", "branch_manager"],
-    "waste.delete": ["admin", "finance", "branch_manager"],
+    "waste.delete": ["admin", "finance"],
     "yarn.issue": ["admin", "finance", "branch_manager"],
 
     "purchase.view": ["admin", "finance", "branch_manager"],
@@ -60,7 +62,7 @@ const FRONTEND_PERMISSIONS = {
     "pos.override_price": ["admin", "finance"],
 
     "cashbook.write": ["admin", "finance", "branch_manager", "cashier"],
-    "cashbook.delete": ["admin", "finance", "branch_manager"],
+    "cashbook.delete": ["admin", "finance"],
     "customer.write": ["admin", "finance", "branch_manager", "cashier"],
     "customer.edit_credit_limit": ["admin", "finance"],
     "customer.delete": ["admin", "finance"],
@@ -99,6 +101,7 @@ export const state = {
         if (userData) {
             const role = normalizeRole(userData.role);
             const assignedBranchId = Number(userData.branchId || userData.branch_id || 1);
+            const branchType = userData.branchType || userData.branch_type || "main_hub";
 
             const normalizedUser = {
                 ...userData,
@@ -109,7 +112,8 @@ export const state = {
                 branchId: assignedBranchId,
                 branch_id: assignedBranchId,
                 branchCode: userData.branchCode || userData.branch_code || "MAIN",
-                branchName: userData.branchName || userData.branch_name || "Main Home Shop (အိမ်ဆိုင်/စက်ရုံ)"
+                branchName: userData.branchName || userData.branch_name || "Main Home Shop (အိမ်ဆိုင်)",
+                branchType
             };
 
             this.user = normalizedUser;
@@ -118,7 +122,8 @@ export const state = {
             this.setBranch({
                 id: normalizedUser.branchId,
                 code: normalizedUser.branchCode,
-                name: normalizedUser.branchName
+                name: normalizedUser.branchName,
+                type: normalizedUser.branchType
             });
         } else {
             this.user = null;
@@ -132,12 +137,6 @@ export const state = {
         }
     },
 
-    /**
-     * ဆိုင်ခွဲ သတ်မှတ်ခြင်း (Spec 4.1 & 4.2)
-     * - Admin နှင့် Finance သာ "ALL" သို့မဟုတ် အခြားဆိုင်ခွဲကို ရွေးနိုင်သည်။
-     * - Branch Manager နှင့် Cashier သည် မိမိဆိုင်ခွဲ (user.branchId) ကိုသာ အမြဲသုံးရမည်။
-     * - "ALL" ကို Number("ALL") -> 1 သို့ မှားယွင်းပြောင်းလဲခြင်း လုံးဝ မပြုလုပ်တော့ပါ။
-     */
     setBranch(branchData) {
         if (!branchData) return;
 
@@ -151,13 +150,15 @@ export const state = {
             this.currentBranch = {
                 id: lockedId,
                 code: this.user.branchCode || branchData.code || "MAIN",
-                name: this.user.branchName || branchData.name || "Assigned Branch"
+                name: this.user.branchName || branchData.name || "Assigned Branch",
+                type: branchData.type || this.user.branchType || "branch"
             };
         } else if (isAll && canSelectAny) {
             this.currentBranch = {
                 id: "ALL",
                 code: "ALL",
-                name: "ဆိုင်ခွဲအားလုံး (ALL - Read Only)"
+                name: "ဆိုင်ခွဲအားလုံး (ALL - Read Only)",
+                type: "all"
             };
         } else {
             const parsedId = Number(rawId);
@@ -167,7 +168,8 @@ export const state = {
             this.currentBranch = {
                 id: validId,
                 code: branchData.code || branchData.branch_code || `B${validId}`,
-                name: branchData.name || branchData.branch_name || `Branch #${validId}`
+                name: branchData.name || branchData.branch_name || `Branch #${validId}`,
+                type: branchData.type || branchData.branch_type || "branch"
             };
         }
 
@@ -175,16 +177,17 @@ export const state = {
         localStorage.setItem("pos_branch_id", String(this.currentBranch.id));
     },
 
-    /**
-     * လက်ရှိ ALL View (ဆိုင်ခွဲအားလုံး Read-Only) ရွေးထားခြင်း ဟုတ်/မဟုတ် စစ်ဆေးခြင်း
-     */
     isAllBranches() {
         return String(this.currentBranch?.id || "").toUpperCase() === "ALL";
     },
 
-    /**
-     * Read API များအတွက် branch_id ယူခြင်း ("ALL" သို့မဟုတ် Numeric ID ပြန်ပေးသည်)
-     */
+    isWarehouse() {
+        if (this.isAllBranches()) return false;
+        const t = String(this.currentBranch?.type || "").toLowerCase();
+        const c = String(this.currentBranch?.code || "").toUpperCase();
+        return t === "warehouse" || c === "WH";
+    },
+
     getBranchId() {
         const role = this.getRole();
         if (role === "branch_manager" || role === "cashier") {
@@ -196,21 +199,17 @@ export const state = {
         return Number(this.currentBranch?.id || this.user?.branchId || 1);
     },
 
-    /**
-     * Write API များအတွက် branch_id ယူခြင်း (Spec 4.1 & 4.2)
-     * - ALL View ဖြစ်နေပါက ဆိုင် (၁) သို့ အလိုအလျောက် မပြောင်းဘဲ Error ပြန်ပေးပါသည်။
-     */
     requireWriteBranchId() {
         const role = this.getRole();
         if (role === "branch_manager" || role === "cashier") {
             return Number(this.user?.branchId || 1);
         }
         if (this.isAllBranches()) {
-            throw new Error("ဆိုင်ခွဲအားလုံး (ALL View) မှ စာရင်းအသစ်သွင်းခြင်း သို့မဟုတ် ပြင်ဆင်ခြင်း ပြုလုပ်၍ မရပါ။ အပေါ်ညာဘက်တွင် ဆိုင်ခွဲတစ်ခုကို တိကျစွာ ရွေးချယ်ပေးပါ။");
+            throw new Error("ဆိုင်ခွဲအားလုံး (ALL View) မှ စာရင်းအသစ်သွင်းခြင်း သို့မဟုတ် ပြင်ဆင်ခြင်း ပြုလုပ်၍ မရပါ။ အပေါ်ညာဘက်တွင် ဆိုင်ခွဲ (သို့မဟုတ် ဂိုဒေါင်) တစ်ခုကို တိကျစွာ ရွေးချယ်ပေးပါ။");
         }
         const bId = Number(this.currentBranch?.id);
         if (!Number.isInteger(bId) || bId <= 0) {
-            throw new Error("ဆိုင်ခွဲ (Branch) တစ်ခုကို အရင်ရွေးချယ်ပေးပါ။");
+            throw new Error("ဆိုင်ခွဲ / ဂိုဒေါင် တစ်ခုကို အရင်ရွေးချယ်ပေးပါ။");
         }
         return bId;
     },
@@ -220,16 +219,10 @@ export const state = {
         return !!(this.user && this.user.username && token);
     },
 
-    /**
-     * System Owner Admin တစ်ဦးတည်းသာ (User စီမံခြင်း၊ Backup)
-     */
     isOwnerAdmin() {
         return this.getRole() === "admin";
     },
 
-    /**
-     * Admin သို့မဟုတ် Finance (ဆိုင်ခွဲအားလုံး ကြည့်ခွင့်၊ Product Master စီမံခွင့်၊ Opening/Adjustment Approve လုပ်ခွင့်)
-     */
     isAdmin() {
         const role = this.getRole();
         return role === "admin" || role === "finance";

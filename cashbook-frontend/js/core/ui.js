@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/core/ui.js  
-// GLOBAL UI UTILITIES: TOASTS, CONFIRM DIALOG, STATUS BADGES & XSS SANITIZER
-// Version: 4.1.0 (Spec 5.6 Status Badges & Spec 9.7 XSS Escape Helpers)
+// FILE: cashbook-frontend/js/core/ui.js
+// GLOBAL UI UTILITIES: TOASTS, CONFIRM DIALOG, BARCODE PRINT & XSS SANITIZER
+// Version: 4.2.0 (Adds Code-128 Barcode Sticker Label Print Helper)
 // =============================================================================
 
 const toastConfig = {
@@ -35,9 +35,6 @@ const toastConfig = {
     }
 };
 
-/**
- * XSS ကာကွယ်ရေး Single-Source String Sanitizer (Single Quote အပါအဝင် - Spec 9.7)
- */
 export function escapeHtml(str) {
     return String(str ?? "")
         .replace(/&/g, "&amp;")
@@ -47,25 +44,16 @@ export function escapeHtml(str) {
         .replace(/'/g, "&#39;");
 }
 
-/**
- * CSV Formula Injection (=, +, -, @) ကာကွယ်ရေး Escaper
- */
 export function escapeCsv(val) {
     let str = String(val ?? "").trim();
     if (/^[=+@-]/.test(str)) str = "'" + str;
     return `"${str.replace(/"/g, '""')}"`;
 }
 
-/**
- * ငွေပမာဏ ကော်မာထည့်သွင်းဖော်ပြခြင်း
- */
 export function formatMoney(val) {
     return `${Number(val || 0).toLocaleString()} Ks`;
 }
 
-/**
- * Opening Stock, Adjustment နှင့် Transfer State Machine အတွက် Status Badge HTML ထုတ်ပေးခြင်း (Spec 4.3 & 5.6)
- */
 export function statusBadge(status) {
     const s = String(status || "").trim().toLowerCase();
     const map = {
@@ -80,7 +68,7 @@ export function statusBadge(status) {
             icon: "fa-clock"
         },
         approved: {
-            label: "အတည်ပြုပြီး (Approved)",
+            label: "စာရင်းသွင်းပြီး (Posted)",
             cls: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
             icon: "fa-circle-check"
         },
@@ -128,6 +116,64 @@ export function statusBadge(status) {
     </span>`;
 }
 
+/**
+ * Code-128 Barcode Sticker Label Modal & Print (Spec Point 3)
+ */
+export function printBarcodeLabel(item = {}) {
+    const code = String(item.barcode || item.sku || "").trim();
+    if (!code) {
+        showToast("ဤပစ္စည်းတွင် Barcode / SKU ကုတ် မရှိသေးပါ", "warning");
+        return;
+    }
+
+    const modal = document.getElementById("barcode-label-modal");
+    const nameEl = document.getElementById("lbl-barcode-name");
+    const metaEl = document.getElementById("lbl-barcode-meta");
+    const priceEl = document.getElementById("lbl-barcode-price");
+    const svgEl = document.getElementById("barcode-svg-render");
+    const closeBtn = document.getElementById("btn-close-barcode-modal");
+    const printBtn = document.getElementById("btn-print-barcode-label");
+
+    if (!modal || !svgEl) {
+        showToast("Barcode Modal မတွေ့ရှိပါ", "error");
+        return;
+    }
+
+    if (nameEl) nameEl.textContent = item.item_name || item.itemName || "Product";
+    if (metaEl) {
+        const meta = [item.category, item.color, item.size].filter(Boolean).join(" • ");
+        metaEl.textContent = meta || "-";
+    }
+    if (priceEl) {
+        const retail = Number(item.retail_price || 0);
+        priceEl.textContent = retail > 0 ? `${retail.toLocaleString()} Ks` : code;
+    }
+
+    svgEl.innerHTML = "";
+    if (typeof window.JsBarcode === "function") {
+        try {
+            window.JsBarcode(svgEl, code, {
+                format: "CODE128",
+                width: 2,
+                height: 48,
+                displayValue: true,
+                fontSize: 13,
+                fontOptions: "bold",
+                margin: 4
+            });
+        } catch {
+            svgEl.innerHTML = `<text x="10" y="25" font-family="monospace" font-size="14" font-weight="bold">${escapeHtml(code)}</text>`;
+        }
+    } else {
+        svgEl.innerHTML = `<text x="10" y="25" font-family="monospace" font-size="14" font-weight="bold">${escapeHtml(code)}</text>`;
+    }
+
+    if (closeBtn) closeBtn.onclick = () => modal.classList.add("hidden");
+    if (printBtn) printBtn.onclick = () => window.print();
+
+    modal.classList.remove("hidden");
+}
+
 function showToast(message, type = "success") {
     const container = document.getElementById("toast-container");
     if (!container) return console.warn("Toast container not found");
@@ -168,9 +214,6 @@ function showToast(message, type = "success") {
     });
 }
 
-/**
- * Global Confirm Dialog Promise
- */
 function confirmDialog(message, type = "warning") {
     return new Promise((resolve) => {
         const dialog = document.getElementById("global-confirm-dialog");
@@ -239,7 +282,6 @@ function confirmDialog(message, type = "warning") {
     });
 }
 
-// Support both ui.toast("msg", "error") and ui.toast.error("msg")
 const toastCallable = (msg, type = "success") => showToast(msg, type);
 toastCallable.success = (msg) => showToast(msg, "success");
 toastCallable.error = (msg) => showToast(msg, "error");
@@ -250,6 +292,7 @@ export const ui = {
     toast: toastCallable,
     confirm: confirmDialog,
     statusBadge,
+    printBarcodeLabel,
     escapeHtml,
     escapeCsv,
     formatMoney

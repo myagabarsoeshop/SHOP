@@ -1,10 +1,10 @@
 // =============================================================================
 // FILE 1 OF 5: cashbook-api/utils.js
-// SHARED HELPERS, KYAT/QTY MATH, RBAC MATRIX, BRANCH SCOPING, INVOICE SEQ & AUTH
-// Version: 4.1.1 (Full v4.1 Users/Baseline Auto-Migration & Strict Spec 3.2 RBAC)
+// SHARED HELPERS, KYAT/QTY MATH, RBAC MATRIX, AUTO SKU/BARCODE & AUTH
+// Version: 4.2.0 (Warehouse #6, Auto Code-128 SKU/Barcode & Cashier Stock Entry)
 // =============================================================================
 
-export const APP_VERSION = "4.1.1";
+export const APP_VERSION = "4.2.0";
 export const MM_OFFSET = "+390 minutes";
 export const MMT_OFFSET_MS = 390 * 60 * 1000; // UTC+6:30 in milliseconds
 export const HIGH_VALUE_ADJUSTMENT_THRESHOLD_KYAT = 50000;
@@ -31,9 +31,6 @@ export class HttpError extends Error {
     }
 }
 
-/**
- * Request Origin အား wrangler.toml ရှိ ALLOWED_ORIGIN နှင့် တိုက်ဆိုင်စစ်ဆေးပြီး CORS သတ်မှတ်ခြင်း (Spec 9.5)
- */
 export function getCorsHeaders(request, env) {
     const reqOrigin = request?.headers?.get("Origin") || "";
     const rawAllowed = (env && env.ALLOWED_ORIGIN) ? String(env.ALLOWED_ORIGIN).trim() : "";
@@ -97,7 +94,7 @@ export function errorResponse(message, status = 400) {
 }
 
 // =============================================================================
-// MYANMAR TIMEZONE (UTC+6:30) & INDEX-FRIENDLY UTC BOUNDARY HELPERS (Spec 9.9)
+// MYANMAR TIMEZONE (UTC+6:30) & INDEX-FRIENDLY UTC BOUNDARY HELPERS
 // =============================================================================
 
 export function getMyanmarTodayDate() {
@@ -150,7 +147,7 @@ export function getQueryYear(url, defaultYear = null) {
 }
 
 // =============================================================================
-// CURRENCY (INTEGER KYAT) & QUANTITY MATH HELPERS (Spec 9.8)
+// CURRENCY (INTEGER KYAT) & QUANTITY MATH HELPERS
 // =============================================================================
 
 export function roundKyat(val) {
@@ -170,7 +167,7 @@ export function roundQty(val) {
 }
 
 // =============================================================================
-// ROLE & PERMISSION MATRIX (Spec Section 3.1, 3.2, 3.3)
+// ROLE & PERMISSION MATRIX (Includes Cashier Opening/Stock Entry, No Approval)
 // =============================================================================
 
 export function normalizeRole(rawRole) {
@@ -187,18 +184,20 @@ export const PERMISSIONS = {
     "product.bulk_import": ["admin", "finance"],
     "product.view_cost": ["admin", "finance", "branch_manager"],
 
-    "opening.create": ["admin", "finance", "branch_manager"],
-    "opening.submit": ["admin", "finance", "branch_manager"],
+    // All staff (including cashier) can view/create/submit/delete-draft opening stock directly
+    "opening.create": ["admin", "finance", "branch_manager", "cashier"],
+    "opening.submit": ["admin", "finance", "branch_manager", "cashier"],
     "opening.approve": ["admin", "finance"],
     "opening.reject": ["admin", "finance"],
-    "opening.view": ["admin", "finance", "branch_manager"],
+    "opening.view": ["admin", "finance", "branch_manager", "cashier"],
+    "opening.delete": ["admin", "finance", "branch_manager", "cashier"],
 
-    "adjustment.create": ["admin", "finance", "branch_manager"],
-    "adjustment.submit": ["admin", "finance", "branch_manager"],
+    "adjustment.create": ["admin", "finance", "branch_manager", "cashier"],
+    "adjustment.submit": ["admin", "finance", "branch_manager", "cashier"],
     "adjustment.approve": ["admin", "finance"],
     "adjustment.approve_high_value": ["admin"],
     "adjustment.reject": ["admin", "finance"],
-    "adjustment.view": ["admin", "finance", "branch_manager"],
+    "adjustment.view": ["admin", "finance", "branch_manager", "cashier"],
 
     "transfer.create": ["admin", "finance", "branch_manager"],
     "transfer.dispatch": ["admin", "finance", "branch_manager"],
@@ -209,7 +208,7 @@ export const PERMISSIONS = {
     "waste.view": ["admin", "finance", "branch_manager"],
     "waste.create": ["admin", "finance", "branch_manager"],
     "waste.delete": ["admin", "finance"],
-    "yarn.view": ["admin", "finance", "branch_manager"],
+    "yarn.view": ["admin", "finance", "branch_manager", "cashier"],
     "yarn.issue": ["admin", "finance", "branch_manager"],
 
     "purchase.view": ["admin", "finance", "branch_manager"],
@@ -260,7 +259,7 @@ export function requireRole(auth, allowedRoles = ["admin"]) {
 }
 
 // =============================================================================
-// MULTI-BRANCH SCOPING & ISOLATION (Spec Section 4.1 & 4.2)
+// MULTI-BRANCH SCOPING & WAREHOUSE CHECKS
 // =============================================================================
 
 export function resolveBranchId(auth, requestedBranchId = null, options = {}) {
@@ -292,12 +291,12 @@ export function resolveBranchId(auth, requestedBranchId = null, options = {}) {
         if (isAllRequested) {
             throw new HttpError(
                 400,
-                "ဆိုင်ခွဲအားလုံး (ALL View) မှ စာရင်းသွင်း/ပြင်ဆင်၍ မရပါ။ ဆိုင်ခွဲတစ်ခုကို တိကျစွာ ရွေးချယ်ပေးပါ။"
+                "ဆိုင်ခွဲအားလုံး (ALL View) မှ စာရင်းသွင်း/ပြင်ဆင်၍ မရပါ။ ဆိုင်ခွဲ (သို့မဟုတ် ဂိုဒေါင်) တစ်ခုကို တိကျစွာ ရွေးချယ်ပေးပါ။"
             );
         }
         const parsedWriteBranch = Number(reqStr);
         if (!Number.isInteger(parsedWriteBranch) || parsedWriteBranch <= 0) {
-            throw new HttpError(400, "ဆိုင်ခွဲ (branch_id) မှန်ကန်စွာ ရွေးချယ်ပေးပါ");
+            throw new HttpError(400, "ဆိုင်ခွဲ / ဂိုဒေါင် (branch_id) မှန်ကန်စွာ ရွေးချယ်ပေးပါ");
         }
         return parsedWriteBranch;
     }
@@ -310,13 +309,84 @@ export function resolveBranchId(auth, requestedBranchId = null, options = {}) {
 
     const parsedReadBranch = Number(reqStr);
     if (!Number.isInteger(parsedReadBranch) || parsedReadBranch <= 0) {
-        throw new HttpError(400, "ဆိုင်ခွဲ (branch_id) မမှန်ကန်ပါ");
+        throw new HttpError(400, "ဆိုင်ခွဲ / ဂိုဒေါင် (branch_id) မမှန်ကန်ပါ");
     }
     return parsedReadBranch;
 }
 
+export async function isWarehouseBranch(db, branchId) {
+    if (!db || !branchId) return false;
+    try {
+        const row = await db.prepare("SELECT type FROM branches WHERE id = ? LIMIT 1").bind(Number(branchId)).first();
+        return String(row?.type || "").toLowerCase() === "warehouse";
+    } catch {
+        return false;
+    }
+}
+
 // =============================================================================
-// RACE-SAFE INVOICE / VOUCHER NUMBER GENERATOR (Spec Section 1.2)
+// RACE-SAFE AUTO SKU & CODE-128 BARCODE GENERATOR (SLK-0001)
+// =============================================================================
+
+export function getCategoryPrefix(category = "") {
+    const c = String(category || "").trim().toLowerCase();
+    if (c.includes("ပိုး") || c.includes("silk")) return "SLK";
+    if (c.includes("ပုဆိုး") || c.includes("paso")) return "PS";
+    if (c.includes("လုံချည်") || c.includes("longyi")) return "LG";
+    if (c.includes("အင်္ကျီ") || c.includes("shirt")) return "SH";
+    if (c.includes("ချည်") || c.includes("yarn")) return "YN";
+    if (c.includes("ပိတ်") || c.includes("fabric") || c.includes("cloth")) return "FB";
+    if (c.includes("ထဘီ") || c.includes("htamein")) return "HT";
+    return "PRD";
+}
+
+/**
+ * Generates collision-free SKU and matching Code-128 Barcode (e.g., SLK-0001)
+ * - If user provided a custom SKU, keeps it; otherwise generates {PREFIX}-{4-DIGIT SEQ}.
+ * - If user provided a custom Barcode (e.g. scanned), keeps it; otherwise sets barcode = sku (Code-128).
+ */
+export async function generateProductCodes(db, category = "", rawSku = null, rawBarcode = null) {
+    let sku = rawSku && String(rawSku).trim() !== "" ? String(rawSku).trim() : null;
+    let barcode = rawBarcode && String(rawBarcode).trim() !== "" ? String(rawBarcode).trim() : null;
+
+    if (!sku) {
+        const prefix = getCategoryPrefix(category);
+        for (let attempt = 0; attempt < 20; attempt++) {
+            const seqRow = await db.prepare(`
+                INSERT INTO product_sequences (prefix, last_seq, updated_at)
+                VALUES (?, 1, CURRENT_TIMESTAMP)
+                ON CONFLICT(prefix) DO UPDATE SET
+                    last_seq = product_sequences.last_seq + 1,
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING last_seq
+            `).bind(prefix).first();
+
+            const seqNum = Number(seqRow?.last_seq || 1);
+            const candidate = `${prefix}-${String(seqNum).padStart(4, "0")}`;
+
+            const dup = await db.prepare(
+                "SELECT 1 FROM products WHERE sku = ? OR barcode = ? LIMIT 1"
+            ).bind(candidate, candidate).first();
+
+            if (!dup) {
+                sku = candidate;
+                break;
+            }
+        }
+        if (!sku) {
+            throw new HttpError(500, "SKU ကုတ်အသစ် ထုတ်ပေးရာတွင် အခက်အခဲရှိနေပါသည်။ ထပ်မံကြိုးစားပါ။");
+        }
+    }
+
+    if (!barcode) {
+        barcode = sku;
+    }
+
+    return { sku, barcode };
+}
+
+// =============================================================================
+// RACE-SAFE INVOICE / VOUCHER NUMBER GENERATOR
 // =============================================================================
 
 const branchCodeCache = new Map();
@@ -401,7 +471,7 @@ export async function generateUniqueInvoice(dbOrPrefix, prefixOrBranchId, maybeB
 }
 
 // =============================================================================
-// STOCK MOVEMENTS LEDGER HELPER (Spec Section 2.1)
+// STOCK MOVEMENTS LEDGER HELPER
 // =============================================================================
 
 export const VALID_MOVEMENT_TYPES = new Set([
@@ -621,7 +691,8 @@ export async function recordLoginAttempt(request, dbOrIsSuccess = null, username
 }
 
 // =============================================================================
-// ONE-TIME V4.1.1 MIGRATION RUNNER (Ensures v4.1 Tables, Users & Baseline Exist)
+// ONE-TIME V4.2.0 MIGRATION RUNNER
+// (Adds Warehouse #6, product_sequences & cleans Legacy Auto-Opening Baseline)
 // =============================================================================
 let schemaVerified = false;
 
@@ -640,9 +711,8 @@ async function ensureColumns(db, tableName, requiredColumns) {
 export async function ensureSchemaOnce(db) {
     if (schemaVerified || !db) return;
     try {
-        // Fast check: if schema_migrations already has '0003_v4_1_full', skip immediately!
         const migCheck = await db.prepare(
-            "SELECT version FROM schema_migrations WHERE version = '0003_v4_1_full' LIMIT 1"
+            "SELECT version FROM schema_migrations WHERE version = '0004_v4_2_warehouse_and_sku' LIMIT 1"
         ).first().catch(() => null);
 
         if (migCheck) {
@@ -650,7 +720,6 @@ export async function ensureSchemaOnce(db) {
             return;
         }
 
-        // 1. Ensure v4.1 Tables & Indexes
         await db.batch([
             db.prepare(`
                 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -667,6 +736,13 @@ export async function ensureSchemaOnce(db) {
                     last_seq INTEGER NOT NULL DEFAULT 0 CHECK(last_seq >= 0),
                     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (branch_id, prefix, date_key)
+                )
+            `),
+            db.prepare(`
+                CREATE TABLE IF NOT EXISTS product_sequences (
+                    prefix TEXT PRIMARY KEY,
+                    last_seq INTEGER NOT NULL DEFAULT 0 CHECK(last_seq >= 0),
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             `),
             db.prepare(`
@@ -748,12 +824,17 @@ export async function ensureSchemaOnce(db) {
             db.prepare("CREATE INDEX IF NOT EXISTS idx_sm_branch_product_date ON stock_movements(branch_id, product_id, effective_date)"),
             db.prepare("CREATE INDEX IF NOT EXISTS idx_sm_source ON stock_movements(source_table, source_id)"),
             db.prepare("CREATE INDEX IF NOT EXISTS idx_sm_effective_date ON stock_movements(effective_date)"),
-            db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS uq_one_approved_opening ON opening_stock_counts(branch_id) WHERE status = 'approved'"),
             db.prepare("CREATE INDEX IF NOT EXISTS idx_opening_branch_status ON opening_stock_counts(branch_id, status)"),
             db.prepare("CREATE INDEX IF NOT EXISTS idx_adj_branch_status ON stock_adjustments(branch_id, status, effective_date)")
         ]);
 
-        // 2. Upgrade users table if plain_password still exists or 'branch_manager' is missing in CHECK
+        // Ensure Location #6: Main Warehouse (ပင်မ ဂိုဒေါင်) exists
+        await db.prepare(`
+            INSERT OR IGNORE INTO branches (id, code, name, type, phone, address, is_active)
+            VALUES (6, 'WH', 'Main Warehouse (ပင်မ ဂိုဒေါင်)', 'warehouse', '09666666666', 'မန္တလေး', 1)
+        `).run().catch(() => {});
+
+        // Upgrade users table if plain_password still exists or 'branch_manager' is missing in CHECK
         const usersTableMeta = await db.prepare(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
         ).first().catch(() => null);
@@ -811,7 +892,7 @@ export async function ensureSchemaOnce(db) {
             });
         }
 
-        // 3. Ensure State Machine & Issue columns on stock_transfers & yarn_issues
+        // Ensure State Machine & Issue columns
         await ensureColumns(db, "stock_transfers", {
             product_id: "INTEGER",
             quantity: "REAL DEFAULT 0",
@@ -836,59 +917,22 @@ export async function ensureSchemaOnce(db) {
             status: "TEXT DEFAULT 'completed'"
         });
 
-        // 4. Baseline existing branch_inventory into stock_movements (Spec 2.5)
-        await db.prepare(`
-            INSERT INTO stock_movements (
-                branch_id, product_id, movement_type, quantity, effective_date,
-                source_table, source_id, reason, created_by, approved_by, created_at
-            )
-            SELECT 
-                bi.branch_id,
-                bi.product_id,
-                'OPENING',
-                ROUND(bi.quantity, 3),
-                date('now', '+390 minutes'),
-                'branch_inventory',
-                bi.id,
-                'Legacy migration',
-                COALESCE((SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1), 1),
-                COALESCE((SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1), 1),
-                CURRENT_TIMESTAMP
-            FROM branch_inventory bi
-            WHERE bi.quantity > 0
-              AND NOT EXISTS (
-                  SELECT 1 FROM stock_movements sm 
-                  WHERE sm.branch_id = bi.branch_id AND sm.product_id = bi.product_id
-              )
-        `).run().catch(() => {});
+        // Remove any machine-inserted 'Legacy migration baseline' opening_stock_counts rows
+        await db.prepare(
+            "DELETE FROM opening_stock_counts WHERE notes = 'Legacy migration baseline'"
+        ).run().catch(() => {});
 
-        // 5. Mark migrated branches with existing movements as having an Approved Opening Baseline
-        await db.prepare(`
-            INSERT INTO opening_stock_counts (
-                branch_id, status, as_of_date, created_by, submitted_at, decided_by, decided_at, notes
-            )
-            SELECT 
-                b.id,
-                'approved',
-                date('now', '+390 minutes'),
-                COALESCE((SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1), 1),
-                CURRENT_TIMESTAMP,
-                COALESCE((SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1), 1),
-                CURRENT_TIMESTAMP,
-                'Legacy migration baseline'
-            FROM branches b
-            WHERE EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.branch_id = b.id)
-              AND NOT EXISTS (SELECT 1 FROM opening_stock_counts osc WHERE osc.branch_id = b.id AND osc.status = 'approved')
-        `).run().catch(() => {});
+        // Drop single-opening partial index if present so per-product/multi-batch opening entries work cleanly
+        await db.prepare("DROP INDEX IF EXISTS uq_one_approved_opening").run().catch(() => {});
 
         await db.prepare(`
             INSERT OR REPLACE INTO schema_migrations (version, description, applied_at)
-            VALUES ('0003_v4_1_full', 'Upgraded users table, stock_movements, opening_stock baseline & adjustments', CURRENT_TIMESTAMP)
+            VALUES ('0004_v4_2_warehouse_and_sku', 'Added Main Warehouse #6, product_sequences, cashier opening perms, removed auto-opening', CURRENT_TIMESTAMP)
         `).run().catch(() => {});
 
         schemaVerified = true;
     } catch (err) {
-        console.error("[v4.1 Auto-Migration Error]:", err.message);
+        console.error("[v4.2 Auto-Migration Error]:", err.message);
     }
 }
 

@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/app.js 
-// MAIN FRONTEND ROUTER, ROLE NAVIGATION GUARD, BRANCH SCOPING & GLOBAL KPI
-// Version: 4.1.0 (RBAC Permission Matrix, ALL-Branch Read-Only Lock & MMT Clock)
+// FILE: cashbook-frontend/js/app.js
+// MAIN FRONTEND ROUTER, ROLE NAVIGATION GUARD, WAREHOUSE SHORTCUT & GLOBAL KPI
+// Version: 4.2.0 (Warehouse Location #6, POS Warehouse Lock & Cashier Stock Entry)
 // =============================================================================
 
 import { state } from "./core/state.js";
@@ -24,6 +24,7 @@ import { initSystemSetting } from "./modules/system_setting.js";
 
 const VIEW_TITLES = {
     dashboard: "Dashboard",
+    warehouse: "Main Warehouse (ပင်မ ဂိုဒေါင်)",
     pos: "Sale Counter (POS)",
     cashbook: "Cash Book",
     inventory: "Stock Balances & Control",
@@ -38,21 +39,21 @@ const VIEW_TITLES = {
 };
 
 /**
- * Role အလိုက် ဝင်ရောက်ခွင့်ရှိသော View များ (Spec Section 3.1 & 3.2)
+ * Role အလိုက် ဝင်ရောက်ခွင့်ရှိသော View များ
  */
 const ALLOWED_VIEWS_BY_ROLE = {
     admin: new Set([
-        "dashboard", "pos", "cashbook", "inventory", "purchases",
+        "dashboard", "warehouse", "pos", "cashbook", "inventory", "purchases",
         "waste", "transfers", "stock_report", "master_products",
         "yarn", "customers", "system_setting"
     ]),
     finance: new Set([
-        "dashboard", "pos", "cashbook", "inventory", "purchases",
+        "dashboard", "warehouse", "pos", "cashbook", "inventory", "purchases",
         "waste", "transfers", "stock_report", "master_products",
         "yarn", "customers"
     ]),
     branch_manager: new Set([
-        "dashboard", "pos", "cashbook", "inventory", "purchases",
+        "dashboard", "warehouse", "pos", "cashbook", "inventory", "purchases",
         "waste", "transfers", "stock_report", "yarn", "customers"
     ]),
     cashier: new Set([
@@ -60,9 +61,6 @@ const ALLOWED_VIEWS_BY_ROLE = {
     ])
 };
 
-/**
- * ALL Branches ရွေးထားချိန်တွင် Write ပိတ်ရမည့် ဆိုင်ခွဲအလိုက် View များ (Spec Section 4.1 & 4.2)
- */
 const BRANCH_SCOPED_WRITE_VIEWS = new Set([
     "pos", "cashbook", "inventory", "purchases", "waste", "transfers", "yarn"
 ]);
@@ -77,10 +75,41 @@ function normalizeUserRole(rawRole) {
     return "cashier";
 }
 
+function getWarehouseBranch() {
+    const branches = Array.isArray(state.branches) ? state.branches : [];
+    return branches.find(
+        b => String(b.type || "").toLowerCase() === "warehouse" || String(b.code || "").toUpperCase() === "WH"
+    ) || null;
+}
+
+function isCurrentLocationWarehouse() {
+    if (String(state.currentBranch?.id || "").toUpperCase() === "ALL") return false;
+    const directType = String(state.currentBranch?.type || "").toLowerCase();
+    const directCode = String(state.currentBranch?.code || "").toUpperCase();
+    if (directType === "warehouse" || directCode === "WH") return true;
+
+    const matched = (state.branches || []).find(
+        b => Number(b.id) === Number(state.currentBranch?.id)
+    );
+    return String(matched?.type || "").toLowerCase() === "warehouse" || String(matched?.code || "").toUpperCase() === "WH";
+}
+
 function canAccessView(viewName) {
     const role = normalizeUserRole(state.user?.role);
     const allowedSet = ALLOWED_VIEWS_BY_ROLE[role] || ALLOWED_VIEWS_BY_ROLE.cashier;
-    return allowedSet.has(viewName);
+    if (!allowedSet.has(viewName)) return false;
+
+    // Warehouse location cannot use Sale Counter (POS)
+    if (viewName === "pos" && isCurrentLocationWarehouse()) {
+        return false;
+    }
+
+    // Staff assigned to a retail shop shouldn't see Admin/Warehouse shortcut unless they are Admin/Finance or Warehouse staff
+    if (viewName === "warehouse" && role === "branch_manager" && !isCurrentLocationWarehouse()) {
+        return false;
+    }
+
+    return true;
 }
 
 function escapeText(str) {
@@ -119,8 +148,25 @@ function setupNavigation() {
     document.querySelectorAll(".nav-item").forEach(btn => {
         btn.addEventListener("click", () => {
             const targetView = btn.dataset.view;
+            if (targetView === "warehouse") {
+                const wh = getWarehouseBranch();
+                if (!wh) {
+                    ui.toast?.("ပင်မ ဂိုဒေါင် (Main Warehouse) မတွေ့ရှိပါ", "warning");
+                    return;
+                }
+                state.setBranch(wh);
+                const select = document.getElementById("global-branch-select");
+                if (select) select.value = String(wh.id);
+                setActiveNavButton("warehouse");
+                navigateTo("inventory", { isWarehouseShortcut: true });
+                return;
+            }
+
             if (!canAccessView(targetView)) {
-                ui.toast?.("ဤစာမျက်နှာသို့ ဝင်ရောက်ခွင့် မရှိပါ", "error");
+                const msg = targetView === "pos" && isCurrentLocationWarehouse()
+                    ? "ပင်မ ဂိုဒေါင် (Main Warehouse) တွင် Sale Counter (POS) ရောင်းချခွင့် မရှိပါ"
+                    : "ဤစာမျက်နှာသို့ ဝင်ရောက်ခွင့် မရှိပါ";
+                ui.toast?.(msg, "warning");
                 return;
             }
             setActiveNavButton(targetView);
@@ -129,9 +175,6 @@ function setupNavigation() {
     });
 }
 
-/**
- * Global Esc Key Shortcut: ပွင့်နေသော Modal များကို Esc နှိပ်ရုံဖြင့် ပိတ်ပေးခြင်း
- */
 function setupGlobalKeyboardShortcuts() {
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
@@ -166,12 +209,17 @@ function setupTopKpiClickEvents() {
 }
 
 function setActiveNavButton(viewName) {
+    const isWarehouseActive = isCurrentLocationWarehouse() && viewName === "inventory";
+
     document.querySelectorAll(".nav-item").forEach(b => {
         const btnView = b.dataset.view;
         const allowed = canAccessView(btnView);
         const hideClass = allowed ? "" : "hidden ";
 
-        if (btnView === viewName && allowed) {
+        const isSelected = (isWarehouseActive && btnView === "warehouse") ||
+            (!isWarehouseActive && btnView === viewName);
+
+        if (isSelected && allowed) {
             b.className = `${hideClass}nav-item active flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition bg-emerald-600 text-white shadow-md shadow-emerald-600/20 cursor-pointer`;
         } else {
             b.className = `${hideClass}nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer`;
@@ -242,7 +290,6 @@ async function loadBranches() {
         const role = normalizeUserRole(state.user?.role);
         const canSelectAllBranches = role === "admin" || role === "finance";
 
-        // Admin & Finance can choose "ALL" (Read-Only) or a specific branch
         if (canSelectAllBranches && branches.length > 1) {
             const allOpt = document.createElement("option");
             allOpt.value = "ALL";
@@ -253,9 +300,12 @@ async function loadBranches() {
         if (branches.length > 0 && !state.currentBranch) {
             const assignedBranch = branches.find(b => Number(b.id) === Number(state.user?.branchId)) || branches[0];
             state.setBranch(assignedBranch);
+        } else if (state.currentBranch && String(state.currentBranch.id).toUpperCase() !== "ALL") {
+            // Sync full branch metadata (including `type` = 'warehouse')
+            const matched = branches.find(b => Number(b.id) === Number(state.currentBranch.id));
+            if (matched) state.setBranch(matched);
         }
 
-        // Force branch_manager & cashier onto their own assigned branch (Spec 4.1)
         if (!canSelectAllBranches && branches.length > 0) {
             const lockedBranch = branches.find(b => Number(b.id) === Number(state.user?.branchId)) || branches[0];
             state.setBranch(lockedBranch);
@@ -264,7 +314,8 @@ async function loadBranches() {
         branches.forEach(b => {
             const opt = document.createElement("option");
             opt.value = String(b.id);
-            opt.textContent = `${b.name} (${b.code})`;
+            const prefix = String(b.type || "").toLowerCase() === "warehouse" ? "🏭 " : "";
+            opt.textContent = `${prefix}${b.name} (${b.code})`;
             if (String(state.currentBranch?.id) === String(b.id)) {
                 opt.selected = true;
             }
@@ -275,8 +326,8 @@ async function loadBranches() {
             select.value = "ALL";
         }
 
-        // Only Admin & Finance can switch branches (Spec 4.1)
         select.disabled = !canSelectAllBranches;
+        setActiveNavButton(currentActiveView);
 
         select.onchange = (e) => {
             const val = e.target.value;
@@ -288,7 +339,13 @@ async function loadBranches() {
             const b = branches.find(item => Number(item.id) === parseInt(val, 10));
             if (b) {
                 state.setBranch(b);
-                navigateTo(currentActiveView);
+                // If switched to Warehouse while on POS, redirect to Inventory
+                if (String(b.type || "").toLowerCase() === "warehouse" && currentActiveView === "pos") {
+                    ui.toast?.info("ပင်မ ဂိုဒေါင် (Main Warehouse) တွင် POS မရှိသဖြင့် Stock Balances သို့ ပြောင်းလဲပေးထားပါသည်");
+                    navigateTo("inventory");
+                } else {
+                    navigateTo(currentActiveView);
+                }
             }
         };
     } catch (err) {
@@ -297,72 +354,81 @@ async function loadBranches() {
 }
 
 /**
- * ALL View ရွေးချယ်ထားပါက Write ခလုတ်များကို ပိတ်ပြီး Read-Only သတိပေးချက် ပြသခြင်း (Spec 4.1, 4.2 & 10)
+ * ALL View နှင့် Warehouse Banner Guard
  */
 export function applyBranchWriteGuard(viewName = currentActiveView) {
     const container = document.getElementById("view-container");
     if (!container) return;
 
-    const existingBanner = document.getElementById("all-branch-readonly-banner");
-    if (existingBanner) existingBanner.remove();
+    document.getElementById("all-branch-readonly-banner")?.remove();
+    document.getElementById("warehouse-context-banner")?.remove();
 
     const isAllView = String(state.currentBranch?.id || "").toUpperCase() === "ALL";
-    if (!isAllView || !BRANCH_SCOPED_WRITE_VIEWS.has(viewName)) {
+    if (isAllView && BRANCH_SCOPED_WRITE_VIEWS.has(viewName)) {
+        const banner = document.createElement("div");
+        banner.id = "all-branch-readonly-banner";
+        banner.className = "mb-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold flex items-center justify-between gap-2";
+        banner.innerHTML = `
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-eye text-sm"></i>
+                <span>ဆိုင်ခွဲအားလုံး (ALL View - Read Only) ကြည့်ရှုနေပါသည်။ အသစ်သွင်းရန် သို့မဟုတ် စာရင်းပြင်ဆင်ရန် အပေါ်ညာဘက်မှ ဆိုင်ခွဲ (သို့မဟုတ် ဂိုဒေါင်) တစ်ခုကို တိကျစွာ ရွေးချယ်ပါ။</span>
+            </div>
+        `;
+        container.prepend(banner);
+
+        const writeSelectors = [
+            "[data-branch-write]",
+            "#btn-add-product",
+            "#btn-open-product-modal",
+            "#btn-import-csv",
+            "#btn-bulk-import",
+            "#btn-new-purchase",
+            "#btn-add-purchase",
+            "#btn-save-purchase",
+            "#btn-checkout",
+            "#btn-pos-pay",
+            "#btn-add-cashbook",
+            "#btn-open-add-modal",
+            "#btn-new-entry",
+            "#btn-add-transfer",
+            "#btn-open-create-transfer",
+            "#btn-new-transfer",
+            "#btn-add-waste",
+            "#btn-open-create-waste",
+            "#btn-new-waste",
+            "#btn-toolbar-issue-yarn",
+            "#btn-issue-yarn",
+            "#btn-new-opening-stock",
+            "#btn-new-adjustment"
+        ];
+
+        container.querySelectorAll(writeSelectors.join(",")).forEach(btn => {
+            btn.disabled = true;
+            btn.classList.add("opacity-50", "cursor-not-allowed", "pointer-events-none");
+            btn.title = "ALL View တွင် စာရင်းသွင်း၍ မရပါ။ ဆိုင်ခွဲတစ်ခုကို ရွေးချယ်ပါ။";
+        });
         return;
     }
 
-    // 1. Insert clear Read-Only Banner at the top of the view
-    const banner = document.createElement("div");
-    banner.id = "all-branch-readonly-banner";
-    banner.className = "mb-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-bold flex items-center justify-between gap-2";
-    banner.innerHTML = `
-        <div class="flex items-center gap-2">
-            <i class="fa-solid fa-eye text-sm"></i>
-            <span>ဆိုင်ခွဲအားလုံး (ALL View - Read Only) ကြည့်ရှုနေပါသည်။ အသစ်သွင်းရန် သို့မဟုတ် စာရင်းပြင်ဆင်ရန် အပေါ်ညာဘက်မှ ဆိုင်ခွဲတစ်ခုကို တိကျစွာ ရွေးချယ်ပါ။</span>
-        </div>
-    `;
-    container.prepend(banner);
-
-    // 2. Disable primary write/create/checkout buttons in ALL view
-    const writeSelectors = [
-        "[data-branch-write]",
-        "#btn-add-product",
-        "#btn-open-product-modal",
-        "#btn-bulk-import",
-        "#btn-new-purchase",
-        "#btn-add-purchase",
-        "#btn-save-purchase",
-        "#btn-checkout",
-        "#btn-pos-pay",
-        "#btn-add-cashbook",
-        "#btn-new-entry",
-        "#btn-add-transfer",
-        "#btn-new-transfer",
-        "#btn-add-waste",
-        "#btn-new-waste",
-        "#btn-issue-yarn",
-        "#btn-new-opening-stock",
-        "#btn-new-adjustment"
-    ];
-
-    container.querySelectorAll(writeSelectors.join(",")).forEach(btn => {
-        btn.disabled = true;
-        btn.classList.add("opacity-50", "cursor-not-allowed", "pointer-events-none");
-        btn.title = "ALL View တွင် စာရင်းသွင်း၍ မရပါ။ ဆိုင်ခွဲတစ်ခုကို ရွေးချယ်ပါ။";
-    });
+    if (isCurrentLocationWarehouse() && (viewName === "inventory" || viewName === "yarn" || viewName === "transfers")) {
+        const whBanner = document.createElement("div");
+        whBanner.id = "warehouse-context-banner";
+        whBanner.className = "mb-3 px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 text-xs font-bold flex items-center justify-between gap-2";
+        whBanner.innerHTML = `
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-warehouse text-sm"></i>
+                <span>လက်ရှိ <b>Main Warehouse (ပင်မ ဂိုဒေါင်)</b> စတော့စာရင်းများကို စီမံနေပါသည်။ ချည်နှင့် အထည်များကို Purchases မှ အဝယ်သွင်းပြီး Stock Transfers မှတစ်ဆင့် ဆိုင်ခွဲများသို့ ဖြန့်ဝေနိုင်ပါသည်။</span>
+            </div>
+        `;
+        container.prepend(whBanner);
+    }
 }
 
-/**
- * မြန်မာစံတော်ချိန် (UTC+6:30) နှင့် ကိုက်ညီသော YYYY-MM-DD ရက်စွဲ ထုတ်ပေးခြင်း (Spec 9.9)
- */
 export function getLocalTodayDate() {
     const mmtMs = Date.now() + (390 * 60 * 1000);
     return new Date(mmtMs).toISOString().split("T")[0];
 }
 
-/**
- * Global KPI Bar အဖွင့်/အပိတ် ထိန်းချုပ်ခြင်း
- */
 export async function refreshGlobalKPIs(viewOverride) {
     const view = viewOverride || currentActiveView;
     const globalKpiBar = document.getElementById("global-kpi-bar");
@@ -409,7 +475,10 @@ export function setKPI(index, label, value, iconClass, colorTheme = "emerald") {
     }
 }
 
-export async function navigateTo(viewName) {
+export async function navigateTo(viewName, options = {}) {
+    if (viewName === "pos" && isCurrentLocationWarehouse()) {
+        viewName = "inventory";
+    }
     if (!canAccessView(viewName)) {
         viewName = "dashboard";
     }
@@ -419,7 +488,13 @@ export async function navigateTo(viewName) {
 
     const container = document.getElementById("view-container");
     const titleEl = document.getElementById("topbar-page-title");
-    if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || "GARMENT ERP";
+    if (titleEl) {
+        if (options.isWarehouseShortcut || (viewName === "inventory" && isCurrentLocationWarehouse())) {
+            titleEl.textContent = VIEW_TITLES.warehouse;
+        } else {
+            titleEl.textContent = VIEW_TITLES[viewName] || "GARMENT ERP";
+        }
+    }
 
     try {
         const html = await fetchViewHtml(viewName);
@@ -453,7 +528,6 @@ export async function navigateTo(viewName) {
             await initSystemSetting();
         }
 
-        // Enforce ALL-Branch Read-Only Lock after module initialization
         applyBranchWriteGuard(viewName);
     } catch (err) {
         const safeTitle = escapeText(VIEW_TITLES[viewName] || viewName);
@@ -473,7 +547,6 @@ function startClock() {
         const clock = document.getElementById("live-clock");
         if (!clock) return;
 
-        // Display Myanmar Standard Time (UTC+6:30)
         const now = new Date(Date.now() + (390 * 60 * 1000));
         const day = String(now.getUTCDate()).padStart(2, "0");
         const mon = months[now.getUTCMonth()];

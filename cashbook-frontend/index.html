@@ -1,4 +1,4 @@
-<!DOCTYPE html> 
+<!DOCTYPE html>
 <html lang="my" class="dark">
 <head>
     <meta charset="UTF-8">
@@ -62,6 +62,9 @@
         }
     </script>
 
+    <!-- JsBarcode (Code-128 Standard Label Generator) -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer></script>
+
     <!-- Google Fonts: Inter & Padauk -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -86,8 +89,8 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-/* Ensure active view flexes cleanly below ALL-branch Read-Only banner */
-#view-container > div:not(#all-branch-readonly-banner) {
+/* Ensure active view flexes cleanly below Read-Only / Warehouse banners */
+#view-container > div:not(#all-branch-readonly-banner):not(#warehouse-context-banner) {
     flex: 1 1 0%;
     min-height: 0;
 }
@@ -101,7 +104,7 @@ input[inputmode="numeric"] {
     font-variant-numeric: tabular-nums;
 }
 
-/* Clean Number Inputs (Remove ugly spinners on price inputs) */
+/* Clean Number Inputs */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
     opacity: 0.6;
@@ -135,7 +138,7 @@ html.dark body {
     color-scheme: dark;
 }
 
-html.dark .bg-white:not(#receipt-print-area):not(.receipt-paper) {
+html.dark .bg-white:not(#receipt-print-area):not(.receipt-paper):not(#barcode-print-area) {
     background-color: #151e32 !important;
     color: #e2e8f0;
     border-color: rgba(255, 255, 255, 0.1);
@@ -146,14 +149,13 @@ html.dark .bg-slate-950 {
     background-color: #151e32;
 }
 
-/* Keep aside sidebar and modal headers deep dark */
 html.dark aside.bg-slate-950,
 html.dark header.dark\:bg-slate-950 {
     background-color: #090d16 !important;
 }
 
 /* ============================================================
-   4. TABLES & STICKY RIGHT ACTION COLUMN (NO BLEED-THROUGH)
+   4. TABLES & STICKY RIGHT ACTION COLUMN
    ============================================================ */
 table {
     border-spacing: 0;
@@ -168,7 +170,6 @@ tbody tr:hover {
     background-color: #f8fafc;
 }
 
-/* Sticky Action Column in Light Mode */
 thead th.sticky {
     background-color: #f1f5f9 !important;
 }
@@ -182,7 +183,6 @@ tbody tr:hover td.sticky {
     background-color: #f8fafc !important;
 }
 
-/* Dark Mode Table & Sticky Action Column */
 html.dark table,
 html.dark th,
 html.dark td,
@@ -246,9 +246,10 @@ html.dark select option {
     color: #f8fafc;
 }
 
-/* Thermal Receipt Paper Always White */
 #receipt-print-area,
-#receipt-print-area * {
+#receipt-print-area *,
+#barcode-print-area,
+#barcode-print-area * {
     background-color: #ffffff !important;
     color: #000000 !important;
 }
@@ -285,7 +286,7 @@ textarea:focus-visible {
 }
 
 /* ============================================================
-   8. THERMAL RECEIPT (80MM) & STATEMENT PRINT ENGINE
+   8. THERMAL RECEIPT (80MM), BARCODE STICKER & STATEMENT PRINT
    ============================================================ */
 @media print {
     @page {
@@ -307,13 +308,15 @@ textarea:focus-visible {
         visibility: hidden !important;
     }
 
-    /* 80mm POS Receipt Print */
     #receipt-print-area,
-    #receipt-print-area * {
+    #receipt-print-area *,
+    #barcode-print-area,
+    #barcode-print-area * {
         visibility: visible !important;
     }
 
-    #receipt-print-area {
+    #receipt-print-area,
+    #barcode-print-area {
         position: absolute !important;
         left: 0 !important;
         top: 0 !important;
@@ -328,7 +331,6 @@ textarea:focus-visible {
         overflow: visible !important;
     }
 
-    /* Customer / Supplier Statement Print Support */
     #customer-ledger-modal:not(.hidden),
     #customer-ledger-modal:not(.hidden) * {
         visibility: visible !important;
@@ -376,6 +378,36 @@ textarea:focus-visible {
                 </button>
                 <button type="button" id="btn-confirm-ok" class="flex-1 py-2.5 rounded-xl font-extrabold text-xs text-white transition shadow-md cursor-pointer active:scale-95">
                     အတည်ပြုမည်
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global Code-128 Barcode Sticker Print Modal -->
+    <div id="barcode-label-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[115] flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col">
+            <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 no-print">
+                <div class="text-xs font-extrabold flex items-center gap-2">
+                    <i class="fa-solid fa-barcode text-emerald-400"></i>
+                    <span>Code-128 Barcode စတစ်ကာ (Label Print)</span>
+                </div>
+                <button type="button" id="btn-close-barcode-modal" class="text-slate-400 hover:text-white text-base cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="barcode-print-area" class="p-6 bg-white text-black text-center space-y-1.5">
+                <div class="text-[11px] font-extrabold tracking-tight">မြကမ္ဘာစိုး ပိုးထည်တိုက်</div>
+                <div id="lbl-barcode-name" class="text-xs font-bold truncate">Item Name</div>
+                <div id="lbl-barcode-meta" class="text-[10px] text-slate-600">-</div>
+                <div class="flex justify-center py-1">
+                    <svg id="barcode-svg-render"></svg>
+                </div>
+                <div id="lbl-barcode-price" class="text-sm font-black font-mono">0 Ks</div>
+            </div>
+            <div class="p-3 bg-slate-100 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex gap-2.5 no-print">
+                <button type="button" id="btn-print-barcode-label" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-print"></i>
+                    <span>Print စတစ်ကာထုတ်မည်</span>
                 </button>
             </div>
         </div>
@@ -444,6 +476,12 @@ textarea:focus-visible {
                     <div class="space-y-0.5">
                         <div class="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Inventory & Materials</div>
                         
+                        <!-- Main Warehouse (Location #6 Shortcut) -->
+                        <button type="button" id="nav-warehouse" data-view="warehouse" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
+                            <i class="fa-solid fa-warehouse w-5 text-center text-base text-sky-400"></i>
+                            <span>Main Warehouse</span>
+                        </button>
+
                         <!-- Purchases -->
                         <button type="button" data-view="purchases" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
                             <i class="fa-solid fa-truck-ramp-box w-5 text-center text-base"></i>
@@ -611,7 +649,7 @@ textarea:focus-visible {
                 </div>
             </section>
 
-            <!-- 3. Dynamic View Workspace (Flex Column for Read-Only Banner + View Card) -->
+            <!-- 3. Dynamic View Workspace (Flex Column for Banners + View Card) -->
             <main id="view-container" class="flex-1 flex flex-col overflow-hidden px-6 pt-2 pb-3.5 relative"></main>
         </div>
     </div>

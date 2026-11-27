@@ -2,13 +2,14 @@
 -- SEED DATA: INITIAL CONFIGURATION (PBKDF2-SHA256 HASHED ACCOUNTS)
 -- =============================================================================
 
--- ၁။ ဆိုင်ခွဲ (၅) ဆိုင် စာရင်း
+-- ၁။ ဆိုင်ခွဲ (၅) ဆိုင် နှင့် ပင်မ ဂိုဒေါင် (၁) ခု စာရင်း
 INSERT OR IGNORE INTO branches (id, code, name, type, phone, address) VALUES 
-(1, 'MAIN', 'Main Home Shop (အိမ်ဆိုင်/စက်ရုံ)', 'main_hub', '09111111111', 'မန္တလေး'),
+(1, 'MAIN', 'Main Home Shop (အိမ်ဆိုင်)', 'main_hub', '09111111111', 'မန္တလေး'),
 (2, 'SH1', 'Shop 1 (ဆိုင်ခွဲ ၁)', 'branch', '09222222222', 'မန္တလေး'),
 (3, 'SH2', 'Shop 2 (ဆိုင်ခွဲ ၂)', 'branch', '09333333333', 'မန္တလေး'),
 (4, 'SH3', 'Shop 3 (ဆိုင်ခွဲ ၃)', 'branch', '09444444444', 'မန္တလေး'),
-(5, 'SH4', 'Shop 4 (ဆိုင်ခွဲ ၄)', 'branch', '09555555555', 'မန္တလေး');
+(5, 'SH4', 'Shop 4 (ဆိုင်ခွဲ ၄)', 'branch', '09555555555', 'မန္တလေး'),
+(6, 'WH', 'Main Warehouse (ပင်မ ဂိုဒေါင်)', 'warehouse', '09666666666', 'မန္တလေး');
 
 -- ၂။ စနစ်သုံး ငွေစာရင်း ခေါင်းစဉ်များ (Category 11 အပါအဝင်)
 INSERT OR IGNORE INTO cash_categories (id, name, type, is_system, is_remittance) VALUES 

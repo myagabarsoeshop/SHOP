@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/modules/transfers.js 
-// INTER-BRANCH STOCK TRANSFERS MODULE (STATE MACHINE WORKFLOW)
-// Version: 4.1.0 (Spec Section 4.3 State Machine: pending -> dispatched -> received)
+// FILE: cashbook-frontend/js/modules/transfers.js
+// INTER-BRANCH & WAREHOUSE STOCK TRANSFERS MODULE (STATE MACHINE WORKFLOW)
+// Version: 4.2.0 (Warehouse #6 WH Icon/Sync & Code-128 Barcode Sticker Print)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -32,8 +32,14 @@ function parseAnyNumber(val, isInteger = false) {
     return isInteger ? Math.round(num) : Math.round(num * 1000) / 1000;
 }
 
+function isWarehouseLocation(branchId, branchCode = "") {
+    if (String(branchCode || "").trim().toUpperCase() === "WH") return true;
+    const matched = branchesList.find(b => Number(b.id) === Number(branchId));
+    return String(matched?.type || "").toLowerCase() === "warehouse" ||
+        String(matched?.code || "").toUpperCase() === "WH";
+}
+
 export async function initTransfers() {
-    // Spec 3.2: Cashier can receive transfers, but cannot create new transfers
     const createBtn = document.getElementById("btn-open-create-transfer");
     if (createBtn) {
         if (!state.can("transfer.create")) {
@@ -93,14 +99,9 @@ function bindEvents() {
             document.getElementById("create-trf-dest-branch")?.focus();
         }
     });
-
-    document.getElementById("btn-close-edit-trf")?.addEventListener("click", () => {
-        document.getElementById("edit-trf-modal")?.classList.add("hidden");
-    });
 }
 
 async function loadBranches() {
-    if (branchesList.length > 0) return;
     if (Array.isArray(state.branches) && state.branches.length > 0) {
         branchesList = state.branches;
         return;
@@ -192,7 +193,7 @@ function filterAndRender() {
     currentFilteredTransfers = transfersList.filter(t => {
         if (cat && t.category !== cat) return false;
         if (!kw) return true;
-        const hay = `${t.transfer_no || ""} ${t.sku || ""} ${t.barcode || ""} ${t.item_name || ""} ${t.from_branch_name || ""} ${t.to_branch_name || ""} ${t.status || ""} ${t.notes || ""}`.toLowerCase();
+        const hay = `${t.transfer_no || ""} ${t.sku || ""} ${t.barcode || ""} ${t.item_name || ""} ${t.from_branch_name || ""} ${t.to_branch_name || ""} ${t.from_branch_code || ""} ${t.to_branch_code || ""} ${t.status || ""} ${t.notes || ""}`.toLowerCase();
         return hay.includes(kw);
     });
 
@@ -233,13 +234,25 @@ function renderTable() {
         const isSender = isAdminOrFinance || (myBranchId && Number(t.from_branch_id) === myBranchId);
         const isReceiver = isAdminOrFinance || (myBranchId && Number(t.to_branch_id) === myBranchId);
 
+        const fromIsWh = isWarehouseLocation(t.from_branch_id, t.from_branch_code);
+        const toIsWh = isWarehouseLocation(t.to_branch_id, t.to_branch_code);
+        const fromLabel = `${fromIsWh ? "🏭 " : ""}${t.from_branch_name || "Main"}`;
+        const toLabel = `${toIsWh ? "🏭 " : ""}${t.to_branch_name || "-"}`;
+
         const actionBtns = [];
 
-        // Spec 4.3 State Machine Transitions:
-        // 1. pending -> dispatched (Sender / Admin / Finance)
+        if (t.barcode || t.sku) {
+            actionBtns.push(`
+                <button type="button" data-id="${safeId}" title="Code-128 Barcode စတစ်ကာ Print ထုတ်မည်" 
+                    class="btn-barcode-trf w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-700 text-slate-700 hover:text-white dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-xs active:scale-95">
+                    <i class="fa-solid fa-barcode text-xs"></i>
+                </button>
+            `);
+        }
+
         if (status === "pending" && isSender && state.can("transfer.dispatch")) {
             actionBtns.push(`
-                <button type="button" data-id="${safeId}" title="ပစ္စည်းပို့ဆောင်မည် (Dispatch - ထွက်ဆိုင်မှ စတော့နုတ်မည်)" 
+                <button type="button" data-id="${safeId}" title="ပစ္စည်းပို့ဆောင်မည် (Dispatch - ထွက်ဆိုင်/ဂိုဒေါင်မှ စတော့နုတ်မည်)" 
                     class="btn-dispatch-trf px-2.5 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11px] font-extrabold transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1">
                     <i class="fa-solid fa-truck-fast text-[10px]"></i>
                     <span>ပို့မည်</span>
@@ -247,10 +260,9 @@ function renderTable() {
             `);
         }
 
-        // 2. dispatched -> received (Receiver / Admin / Finance - includes Cashier of receiving branch)
         if (status === "dispatched" && isReceiver && state.can("transfer.receive")) {
             actionBtns.push(`
-                <button type="button" data-id="${safeId}" title="ပစ္စည်းလက်ခံမည် (Receive - ဝင်ဆိုင်သို့ စတော့ပေါင်းမည်)" 
+                <button type="button" data-id="${safeId}" title="ပစ္စည်းလက်ခံမည် (Receive - ဝင်ဆိုင်/ဂိုဒေါင်သို့ စတော့ပေါင်းမည်)" 
                     class="btn-receive-trf px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-extrabold transition cursor-pointer shadow-xs active:scale-95 flex items-center gap-1">
                     <i class="fa-solid fa-box-open text-[10px]"></i>
                     <span>လက်ခံမည်</span>
@@ -258,7 +270,6 @@ function renderTable() {
             `);
         }
 
-        // 3. pending / dispatched -> cancelled (Sender / Admin / Finance)
         if ((status === "pending" || status === "dispatched") && isSender && state.can("transfer.cancel")) {
             actionBtns.push(`
                 <button type="button" data-id="${safeId}" data-status="${ui.escapeHtml(status)}" title="လွှဲပြောင်းမှု ပယ်ဖျက်မည် (Cancel)" 
@@ -268,9 +279,10 @@ function renderTable() {
             `);
         }
 
+        const statusDoneLabel = status === "received" || status === "completed" ? "လက်ခံပြီး" : (status === "cancelled" ? "ပယ်ဖျက်ပြီး" : "စောင့်ဆိုင်း");
         const actionHtml = actionBtns.length > 0
-            ? `<div class="flex items-center justify-center gap-1.5">${actionBtns.join("")}</div>`
-            : `<span class="text-[10px] text-slate-400 font-bold">${status === "received" || status === "completed" ? "လက်ခံပြီး" : "ပယ်ဖျက်ပြီး"}</span>`;
+            ? `<div class="flex items-center justify-center gap-1">${actionBtns.join("")}</div>`
+            : `<span class="text-[10px] text-slate-400 font-bold">${statusDoneLabel}</span>`;
 
         const tr = document.createElement("tr");
         tr.className = "hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap";
@@ -285,11 +297,11 @@ function renderTable() {
             <td class="py-2 px-4 text-right font-mono font-black text-sm text-purple-600 dark:text-purple-400 w-28">
                 ${Number(t.quantity || 0).toLocaleString()}
             </td>
-            <td class="py-2 px-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 w-32 truncate" title="${ui.escapeHtml(t.from_branch_name || "Main")}">
-                ${ui.escapeHtml(t.from_branch_name || "Main")}
+            <td class="py-2 px-4 text-left text-xs font-bold ${fromIsWh ? "text-sky-600 dark:text-sky-400" : "text-slate-700 dark:text-slate-300"} w-40 truncate" title="${ui.escapeHtml(fromLabel)}">
+                ${ui.escapeHtml(fromLabel)}
             </td>
-            <td class="py-2 px-4 text-left text-xs font-bold text-blue-600 dark:text-blue-400 w-32 truncate" title="${ui.escapeHtml(t.to_branch_name || "-")}">
-                ${ui.escapeHtml(t.to_branch_name || "-")}
+            <td class="py-2 px-4 text-left text-xs font-bold ${toIsWh ? "text-sky-600 dark:text-sky-400" : "text-blue-600 dark:text-blue-400"} w-40 truncate" title="${ui.escapeHtml(toLabel)}">
+                ${ui.escapeHtml(toLabel)}
             </td>
             <td class="py-2 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 min-w-[160px] truncate" title="${ui.escapeHtml(t.notes || "")}">
                 ${ui.statusBadge(status)} <span class="ml-1">${ui.escapeHtml(t.notes || "")}</span>
@@ -297,11 +309,24 @@ function renderTable() {
             <td class="py-2 px-4 text-left font-mono text-[11px] font-bold text-slate-400 w-40 truncate" title="${ui.escapeHtml(t.transfer_no || "-")}">
                 ${ui.escapeHtml(t.transfer_no || "-")}
             </td>
-            <td class="py-2 px-3 text-center sticky right-0 z-10 w-32">
+            <td class="py-2 px-3 text-center sticky right-0 z-10 w-36">
                 ${actionHtml}
             </td>
         `;
         tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll(".btn-barcode-trf").forEach(btn => {
+        btn.onclick = () => {
+            const t = transfersList.find(item => Number(item.id) === Number(btn.dataset.id));
+            if (t) {
+                const matchedProd = availableProducts.find(p => Number(p.id) === Number(t.product_id));
+                ui.printBarcodeLabel({
+                    ...t,
+                    retail_price: matchedProd?.retail_price || t.retail_price || 0
+                });
+            }
+        };
     });
 
     tbody.querySelectorAll(".btn-dispatch-trf").forEach(btn => {
@@ -321,7 +346,7 @@ function renderTable() {
 
 function openCreateTransferModal() {
     if (state.isAllBranches()) {
-        return ui.toast.warning("ဆိုင်ခွဲအားလုံး (ALL View) မှ လွှဲပြောင်းမှု အသစ်ဖန်တီး၍ မရပါ။ ပေးပို့မည့် ဆိုင်ခွဲတစ်ခုကို အရင်ရွေးချယ်ပါ။");
+        return ui.toast.warning("ဆိုင်ခွဲအားလုံး (ALL View) မှ လွှဲပြောင်းမှု အသစ်ဖန်တီး၍ မရပါ။ ပေးပို့မည့် ဆိုင်ခွဲ သို့မဟုတ် ဂိုဒေါင် တစ်ခုကို အရင်ရွေးချယ်ပါ။");
     }
 
     const modal = document.getElementById("create-trf-modal");
@@ -341,10 +366,11 @@ function openCreateTransferModal() {
     }
 
     if (destSelect) {
-        destSelect.innerHTML = `<option value="">-- လက်ခံမည့် ဆိုင်ခွဲ ရွေးပါ --</option>`;
+        destSelect.innerHTML = `<option value="">-- လက်ခံမည့် ဆိုင်ခွဲ/ဂိုဒေါင် ရွေးပါ --</option>`;
         branchesList.forEach(b => {
             if (Number(b.id) !== currentBranchId) {
-                destSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
+                const icon = isWarehouseLocation(b.id, b.code) ? "🏭 " : "";
+                destSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
             }
         });
     }
@@ -361,7 +387,7 @@ function updateCreateTransferStockHint(productId) {
 
     if (prod && hint) {
         const stock = Number(prod.current_stock || 0);
-        hint.textContent = `လက်ရှိဆိုင် လက်ကျန်စတော့: ${stock.toLocaleString()} ${prod.size || "ထည်"}`;
+        hint.textContent = `လက်ရှိနေရာ လက်ကျန်စတော့: ${stock.toLocaleString()} ${prod.size || "ထည်"}`;
         if (qtyInput) qtyInput.max = stock;
     } else if (hint) {
         hint.textContent = "";
@@ -390,7 +416,7 @@ async function submitCreateTransfer(e) {
 
     const prod = availableProducts.find(p => p.id === prodId);
     if (prod && qty > Number(prod.current_stock || 0)) {
-        return ui.toast.warning(`လက်ရှိဆိုင်တွင် လက်ကျန်ပစ္စည်း (${prod.current_stock}) ထက် ပိုမို၍ လွှဲပြောင်း၍ မရပါ။`);
+        return ui.toast.warning(`လက်ရှိနေရာတွင် လက်ကျန်ပစ္စည်း (${prod.current_stock}) ထက် ပိုမို၍ လွှဲပြောင်း၍ မရပါ။`);
     }
 
     if (btn) btn.disabled = true;
@@ -404,7 +430,7 @@ async function submitCreateTransfer(e) {
             notes
         });
         document.getElementById("create-trf-modal")?.classList.add("hidden");
-        ui.toast.success("ဆိုင်ခွဲလွှဲပြောင်းစာရင်း (Pending) ဖန်တီးပြီးပါပြီ။ ပစ္စည်းပို့ဆောင်ချိန်တွင် 'ပို့မည် (Dispatch)' နှိပ်ပါ။");
+        ui.toast.success("လွှဲပြောင်းစာရင်း (Pending) ဖန်တီးပြီးပါပြီ။ ပစ္စည်းပို့ဆောင်ချိန်တွင် 'ပို့မည် (Dispatch)' နှိပ်ပါ။");
         await Promise.all([
             loadProductsForTransfer(),
             loadTransfers()
@@ -418,14 +444,14 @@ async function submitCreateTransfer(e) {
 
 async function dispatchTransfer(id) {
     const confirmed = await ui.confirm(
-        "ဤပစ္စည်းအား ဆိုင်ခွဲသို့ စတင်ပို့ဆောင် (Dispatch) မည်မှာ သေချာပါသလား?\n(အတည်ပြုပါက ထွက်ဆိုင်လက်ကျန်မှ TRANSFER_OUT အဖြစ် ချက်ချင်း နုတ်ယူပါမည်)",
+        "ဤပစ္စည်းအား စတင်ပို့ဆောင် (Dispatch) မည်မှာ သေချာပါသလား?\n(အတည်ပြုပါက ထွက်ဆိုင်/ဂိုဒေါင် လက်ကျန်မှ TRANSFER_OUT အဖြစ် ချက်ချင်း နုတ်ယူပါမည်)",
         "warning"
     );
     if (!confirmed) return;
 
     try {
         await api.post(`/transfers/${id}/dispatch`, {});
-        ui.toast.success("ပစ္စည်းပို့ဆောင်မှု (Dispatched) မှတ်တမ်းတင်ပြီး ထွက်ဆိုင်စတော့မှ နုတ်ယူပြီးပါပြီ။");
+        ui.toast.success("ပစ္စည်းပို့ဆောင်မှု (Dispatched) မှတ်တမ်းတင်ပြီး ထွက်စတော့မှ နုတ်ယူပြီးပါပြီ။");
         await Promise.all([
             loadProductsForTransfer(),
             loadTransfers()
@@ -437,14 +463,14 @@ async function dispatchTransfer(id) {
 
 async function receiveTransfer(id) {
     const confirmed = await ui.confirm(
-        "လွှဲပြောင်းပေးပို့လာသော ပစ္စည်းအား လက်ခံရရှိ (Receive) ပြီမှာ သေချာပါသလား?\n(အတည်ပြုပါက ဝင်ဆိုင်လက်ကျန်သို့ TRANSFER_IN အဖြစ် ချက်ချင်း ပေါင်းထည့်ပေးပါမည်)",
+        "လွှဲပြောင်းပေးပို့လာသော ပစ္စည်းအား လက်ခံရရှိ (Receive) ပြီမှာ သေချာပါသလား?\n(အတည်ပြုပါက ဝင်ဆိုင်/ဂိုဒေါင် လက်ကျန်သို့ TRANSFER_IN အဖြစ် ချက်ချင်း ပေါင်းထည့်ပေးပါမည်)",
         "warning"
     );
     if (!confirmed) return;
 
     try {
         await api.post(`/transfers/${id}/receive`, {});
-        ui.toast.success("ပစ္စည်းလက်ခံရရှိမှု (Received) အတည်ပြုပြီး ဝင်ဆိုင်စတော့သို့ ပေါင်းထည့်ပြီးပါပြီ။");
+        ui.toast.success("ပစ္စည်းလက်ခံရရှိမှု (Received) အတည်ပြုပြီး ဝင်စတော့သို့ ပေါင်းထည့်ပြီးပါပြီ။");
         await Promise.all([
             loadProductsForTransfer(),
             loadTransfers()
@@ -456,7 +482,7 @@ async function receiveTransfer(id) {
 
 async function cancelTransfer(id, currentStatus) {
     const msg = currentStatus === "dispatched"
-        ? "ဤလွှဲပြောင်းမှုသည် ပို့ဆောင်ထားပြီး (Dispatched) ဖြစ်ပါသည်။ ပယ်ဖျက်ပါက ထွက်ဆိုင်သို့ စတော့ ပြန်လည်ပေါင်းထည့် (Reversal) ပေးပါမည်။ ပယ်ဖျက်ရန် သေချာပါသလား?"
+        ? "ဤလွှဲပြောင်းမှုသည် ပို့ဆောင်ထားပြီး (Dispatched) ဖြစ်ပါသည်။ ပယ်ဖျက်ပါက ထွက်ဆိုင်/ဂိုဒေါင်သို့ စတော့ ပြန်လည်ပေါင်းထည့် (Reversal) ပေးပါမည်။ ပယ်ဖျက်ရန် သေချာပါသလား?"
         : "ဤ Pending လွှဲပြောင်းမှုစာရင်းကို ပယ်ဖျက်လိုပါသလား?";
 
     const confirmed = await ui.confirm(msg, "error");
@@ -480,7 +506,7 @@ function exportTransfersToCSV() {
         return ui.toast.warning("ထုတ်ယူရန် လွှဲပြောင်းမှုစာရင်း မရှိပါ။");
     }
 
-    let csvContent = "NO,DATE,BARCODE,CATEGORY,ITEM NAME,COLOR,UNIT,QTY,FROM SHOP,TO SHOP,STATUS,REMARK,TRF NO\n";
+    let csvContent = "NO,DATE,BARCODE,CATEGORY,ITEM NAME,COLOR,UNIT,QTY,FROM LOCATION,TO LOCATION,STATUS,REMARK,TRF NO\n";
 
     dataToExport.forEach((t, idx) => {
         const no = idx + 1;

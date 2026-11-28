@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/dashboard.html -->
+<!-- cashbook-frontend/views/dashboard.html (Version 4.2.0) -->
 <div class="h-full w-full flex flex-col gap-3.5 overflow-y-auto pr-1">
 
     <!-- 1. Top Controls & Filter Bar (Standardized Pro Layout) -->
@@ -144,31 +144,98 @@
         </div>
     </div>
 
-    <!-- 4. ADMIN SPECIFIC SECTION -->
+    <!-- 4. ADMIN / FINANCE SPECIFIC SECTION -->
     <div id="dash-admin-view" class="hidden flex flex-col gap-3.5">
         
-        <!-- Branch Valuation Table -->
+        <!-- Warehouse vs Retail Shops Valuation Comparison Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <!-- Main Warehouse Summary Card -->
+            <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-sky-500/30 shadow-sm flex flex-col justify-between gap-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center text-sm shrink-0">
+                            <i class="fa-solid fa-warehouse"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs font-black text-slate-900 dark:text-white">Main Warehouse (ပင်မ ဂိုဒေါင်)</div>
+                            <div class="text-[11px] text-slate-400 font-semibold">ကုန်ကြမ်းချည်နှင့် အထည် သိုလှောင်မှုတန်ဖိုး</div>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-dash-open-warehouse" class="px-2.5 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-600 text-sky-600 dark:text-sky-400 hover:text-white text-[11px] font-extrabold transition cursor-pointer">
+                        ဂိုဒေါင်စတော့ ကြည့်ရန် <i class="fa-solid fa-arrow-right ml-1"></i>
+                    </button>
+                </div>
+                <div class="grid grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">စုစုပေါင်းတန်ဖိုး</div>
+                        <div id="dash-wh-stock-total" class="text-sm font-black font-mono text-sky-500 mt-0.5">0 Ks</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">ချည်တန်ဖိုး (Yarn)</div>
+                        <div id="dash-wh-yarn-val" class="text-sm font-black font-mono text-amber-500 mt-0.5">0 Ks</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">အထည်တန်ဖိုး (Garment)</div>
+                        <div id="dash-wh-garment-val" class="text-sm font-black font-mono text-emerald-500 mt-0.5">0 Ks</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Retail Shops Summary Card -->
+            <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-emerald-500/30 shadow-sm flex flex-col justify-between gap-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-sm shrink-0">
+                            <i class="fa-solid fa-store"></i>
+                        </div>
+                        <div>
+                            <div class="text-xs font-black text-slate-900 dark:text-white">Retail Shops (ဆိုင်ခွဲ ၅ ဆိုင် စုစုပေါင်း)</div>
+                            <div class="text-[11px] text-slate-400 font-semibold">အရောင်းကောင်တာဆိုင်ခွဲများ၏ စတော့တန်ဖိုး</div>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-500 text-[11px] font-extrabold">MAIN + SH1..SH4</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">စုစုပေါင်းတန်ဖိုး</div>
+                        <div id="dash-shops-stock-total" class="text-sm font-black font-mono text-emerald-500 mt-0.5">0 Ks</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">ချည်တန်ဖိုး (Yarn)</div>
+                        <div id="dash-shops-yarn-val" class="text-sm font-black font-mono text-amber-500 mt-0.5">0 Ks</div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/60">
+                        <div class="text-[10px] font-bold text-slate-400">အထည်တန်ဖိုး (Garment)</div>
+                        <div id="dash-shops-garment-val" class="text-sm font-black font-mono text-blue-500 mt-0.5">0 Ks</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Branch & Warehouse Valuation Table -->
         <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div class="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 mb-2.5">
                 <div class="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-2 uppercase tracking-wider">
                     <i class="fa-solid fa-scale-balanced text-blue-400"></i>
-                    <span>ဆိုင်ခွဲအလိုက် စတော့တန်ဖိုးနှင့် ငွေကြေးအခြေအနေ</span>
+                    <span>ဆိုင်ခွဲ / ဂိုဒေါင်အလိုက် စတော့တန်ဖိုး (ချည် vs အထည်) နှင့် ငွေကြေးအခြေအနေ</span>
                 </div>
-                <span class="text-[11px] text-slate-400 font-bold">Branch Valuation Breakdown</span>
+                <span class="text-[11px] text-slate-400 font-bold">Location Valuation Breakdown</span>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left whitespace-nowrap">
                     <thead class="bg-slate-50 dark:bg-slate-950 text-slate-500 dark:text-slate-400 uppercase font-bold border-b border-slate-200 dark:border-slate-800">
                         <tr class="h-10">
-                            <th class="px-3 py-2">ဆိုင်ခွဲအမည်</th>
+                            <th class="px-3 py-2">ဆိုင်ခွဲ / ဂိုဒေါင်</th>
                             <th class="px-3 py-2 text-right">ငွေသား (Cash Net)</th>
                             <th class="px-3 py-2 text-right">ဘဏ်ငွေ (Bank Net)</th>
-                            <th class="px-3 py-2 text-right">စတော့တန်ဖိုး (Valuation)</th>
-                            <th class="px-3 py-2 text-right">ရရန်ကျန်အကြွေး (Receivables)</th>
+                            <th class="px-3 py-2 text-right">ချည်တန်ဖိုး (Yarn)</th>
+                            <th class="px-3 py-2 text-right">အထည်တန်ဖိုး (Garment)</th>
+                            <th class="px-3 py-2 text-right">စုစုပေါင်းစတော့</th>
+                            <th class="px-3 py-2 text-right">ရရန်ကျန်အကြွေး</th>
                         </tr>
                     </thead>
                     <tbody id="dash-branch-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/80 font-semibold">
-                        <tr><td colspan="5" class="p-6 text-center text-slate-400">စာရင်း ဆွဲယူနေပါသည်...</td></tr>
+                        <tr><td colspan="7" class="p-6 text-center text-slate-400">စာရင်း ဆွဲယူနေပါသည်...</td></tr>
                     </tbody>
                 </table>
             </div>

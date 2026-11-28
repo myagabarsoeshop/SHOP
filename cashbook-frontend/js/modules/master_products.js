@@ -293,7 +293,12 @@ function openMasterModal(prod = null) {
         safeSetValue("master-prod-name", prod.item_name || "");
         safeSetValue("master-prod-pattern", prod.pattern || "");
         safeSetValue("master-prod-color", prod.color || "");
-        safeSetValue("master-prod-size", prod.size || (prod.shop_category === "yarn" ? "ပေါင်" : "ထည်"));
+        const unitVal = prod.size || (prod.shop_category === "yarn" ? "ပေါင်" : "ထည်");
+        const sizeSel = document.getElementById("master-prod-size");
+        if (sizeSel && sizeSel.tagName === "SELECT" && !Array.from(sizeSel.options).some(o => o.value === unitVal)) {
+            sizeSel.add(new Option(unitVal, unitVal));
+        }
+        safeSetValue("master-prod-size", unitVal);
         safeSetValue("master-prod-cost", prod.cost_price || 0);
         safeSetValue("master-prod-retail", prod.retail_price || 0);
         safeSetValue("master-prod-wholesale", prod.wholesale_price || 0);

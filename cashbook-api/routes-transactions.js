@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE 3 OF 5: cashbook-api/routes-transactions.js
 // PURCHASES (STOCK-IN + OWN PRODUCTION + SUPPLIER PAYABLE) & POS SALES
-// Version: 4.2.0 (Warehouse POS Guard & Auto Code-128 SKU/Barcode on Purchase)
+// Version: 4.3.0 (Shop Category Stock/Yarn Integration + Warehouse POS Guard)
 // =============================================================================
 
 import {
@@ -18,6 +18,7 @@ import {
     requirePermission,
     resolveBranchId,
     isWarehouseBranch,
+    normalizeShopCategory,
     generateProductCodes,
     logAudit,
     generateUniqueInvoice,
@@ -88,6 +89,7 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
                 pi.subtotal,
                 pr.sku,
                 pr.barcode,
+                COALESCE(pr.shop_category, 'stock') AS shop_category,
                 pr.category,
                 pr.item_name,
                 pr.pattern,
@@ -264,23 +266,26 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
 
             if (item.is_new && item.new_product) {
                 const np = item.new_product;
+                const shopCategory = normalizeShopCategory(np.shop_category ?? np.shopCategory, np.category);
                 const { sku, barcode } = await generateProductCodes(
                     env.DB,
                     np.category,
                     np.sku,
-                    np.barcode
+                    np.barcode,
+                    shopCategory
                 );
 
                 const prodRes = await env.DB.prepare(`
-                    INSERT INTO products (sku, barcode, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO products (sku, barcode, shop_category, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).bind(
                     sku,
                     barcode,
+                    shopCategory,
                     String(np.category).trim(),
                     String(np.item_name ?? np.itemName).trim(),
                     np.pattern ? String(np.pattern).trim() : null,
-                    np.size ? String(np.size).trim() : "ထည်",
+                    np.size ? String(np.size).trim() : (shopCategory === "yarn" ? "ပေါင်" : "ထည်"),
                     np.color ? String(np.color).trim() : null,
                     item.unit_cost, item.retail_price, item.wholesale_price
                 ).run();
@@ -352,7 +357,7 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
         }, 201);
     }
 
-    // PURCHASES UPDATE (FULL ATOMIC REVERSAL + APPEND-ONLY STOCK MOVEMENTS)
+    // PURCHASES UPDATE
     if (path.startsWith("/api/purchases/") && method === "PUT") {
         requirePermission(auth, "purchase.update", "အဝယ်စာရင်း ပြင်ဆင်ခွင့် မရှိပါ");
 
@@ -787,7 +792,6 @@ export async function handleTransactionRoutes(request, env, url, path, method, a
             strictStaffCheck: true
         });
 
-        // Warehouse Guard: Main Warehouse cannot sell directly via POS
         if (await isWarehouseBranch(env.DB, branchId)) {
             return errorResponse(
                 "ပင်မ ဂိုဒေါင် (Main Warehouse) မှ Sale Counter (POS) အရောင်းဘောင်ချာ ဖွင့်၍ မရပါ။ ဆိုင်ခွဲများသို့ Stock Transfer ဖြင့်သာ ပို့ဆောင်ပါ။",

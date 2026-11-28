@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.0 - Dedicated Opening Stock View) -->
+<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.1 - Standard Units Matrix) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
@@ -186,7 +186,7 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အမျိုးအစား (Category) *</label>
-                    <input type="text" id="oe-category" required list="oe-category-suggestions" placeholder="ပုဆိုး / လုံချည် / အင်္ကျီ / ချည်"
+                    <input type="text" id="oe-category" required list="oe-category-suggestions" placeholder="ပုဆိုး / လုံချည် / အင်္ကျီ / ပိတ်စ / ချည်"
                         class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
                     <datalist id="oe-category-suggestions">
                         <option value="ပုဆိုး"><option value="လုံချည်"><option value="အင်္ကျီ"><option value="ပိတ်စ"><option value="ပိုးထည်"><option value="ချည်">
@@ -199,7 +199,7 @@
                 </div>
             </div>
 
-            <!-- Row 4: Pattern, Color & Unit -->
+            <!-- Row 4: Pattern, Color & Units (Standard Units Matrix) -->
             <div class="grid grid-cols-3 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဒီဇိုင်း / အဆင် (Pattern)</label>
@@ -213,10 +213,29 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit / Size) *</label>
-                    <input type="text" id="oe-size" list="oe-unit-suggestions" value="ထည်"
+                    <input type="text" id="oe-size" list="oe-unit-suggestions" value="ထည်" placeholder="ထည် / စုံ / ကိုက် / ပေါင် / လိပ်"
                         class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    <!-- Standard Comprehensive Unit Presets for Textiles & Garments -->
                     <datalist id="oe-unit-suggestions">
-                        <option value="ထည်"><option value="ပေါင်"><option value="လိပ်"><option value="စုံ"><option value="Free Size">
+                        <!-- အထည် / ကုန်ချော ယူနစ်များ -->
+                        <option value="ထည်">
+                        <option value="ခု">
+                        <option value="စုံ">
+                        <option value="ဒါဇင်">
+                        <option value="ကိုက်">
+                        <option value="လိပ်">
+                        <option value="ထုပ်">
+                        <option value="Free Size">
+                        <option value="S">
+                        <option value="M">
+                        <option value="L">
+                        <option value="XL">
+                        <option value="2XL">
+                        <!-- ချည် / ကုန်ကြမ်း ယူနစ်များ -->
+                        <option value="ပေါင်">
+                        <option value="အောင်စ">
+                        <option value="ကီလို">
+                        <option value="ခင်">
                     </datalist>
                 </div>
             </div>
@@ -248,7 +267,7 @@
                     </label>
                     <span class="text-[11px] text-teal-600 dark:text-teal-400">အတည်ပြုပါက ရွေးချယ်ထားသော ဆိုင်ခွဲ/ဂိုဒေါင်၏ လက်ကျန်နှင့် Movement Ledger သို့ တိုက်ရိုက်ဝင်သွားပါမည်။</span>
                 </div>
-                <input type="number" id="oe-opening-qty" min="0.1" step="any" required placeholder="0"
+                <input type="number" id="oe-opening-qty" min="0.001" step="any" required placeholder="0"
                     class="w-36 text-lg font-mono font-black bg-white dark:bg-slate-900 border border-teal-500 rounded-xl px-3.5 py-1.5 text-right text-teal-600 dark:text-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500">
             </div>
 
@@ -305,6 +324,7 @@
                 <p class="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed font-semibold">
                     • <b>SHOP NAME</b> ကော်လံတွင် သက်ဆိုင်ရာ ဆိုင်ခွဲအမည် (သို့မဟုတ် <b>Main Warehouse / WH</b>) ထည့်သွင်းနိုင်ပါသည်။ မပါပါက အောက်ရှိ မူလသတ်မှတ်ဆိုင်ခွဲထဲသို့ ထည့်ပေးပါမည်။<br>
                     • <b>SHOP CATEGORY</b> တွင် <b>Stock</b> (အထည်) သို့မဟုတ် <b>Yarn</b> (ချည်) ထည့်သွင်းနိုင်ပါသည်။<br>
+                    • <b>UNIT/SIZE</b> တွင် ထည်၊ စုံ၊ ကိုက်၊ လိပ်၊ ထုပ်၊ ပေါင်၊ အောင်စ၊ ကီလို စသည့် မြန်မာယူနစ်များ အစုံထည့်သွင်းနိုင်ပါသည်။<br>
                     • <b>SKU / Barcode</b> အလွတ်ထားပါက စနစ်မှ Category အလိုက် Code-128 (ဥပမာ - <b>SLK-0001</b>, <b>YN-0001</b>) အလိုအလျောက် ထုတ်ပေးပါမည်။<br>
                     • ယခင်စာရင်းဟောင်းများကို မဖျက်ဘဲ အသစ်ထပ်မံ <b>ပေါင်းထည့် (Additive)</b> ပေးပါမည်။
                 </p>

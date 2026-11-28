@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/system_setting.html -->
+<!-- cashbook-frontend/views/system_setting.html (Version 4.2.0) -->
 
 <div class="h-full w-full flex flex-col gap-3.5 overflow-y-auto pr-1">
     
@@ -13,7 +13,7 @@
                     စနစ် ဆက်တင်နှင့် အရင်းအမြစ် စောင့်ကြည့်မှု (SYSTEM SETTING)
                 </h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
-                    Cloudflare D1 Free Tier သုံးစွဲမှု၊ နှစ်ချုပ် Excel/JSON Backup၊ Stock Reconciliation နှင့် အကောင့်လုံခြုံရေး စီမံခန့်ခွဲမှု
+                    Cloudflare D1 Free Tier သုံးစွဲမှု၊ နှစ်ချုပ် Excel/JSON Backup၊ Stock Reconciliation နှင့် ဝန်ထမ်းအကောင့် လုံခြုံရေး စီမံခန့်ခွဲမှု
                 </p>
             </div>
         </div>
@@ -49,7 +49,7 @@
             </div>
         </div>
 
-        <!-- Storage (Spec Section 8: 500 MB per DB on Free Tier) -->
+        <!-- Storage (500 MB per DB on Free Tier) -->
         <div class="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div class="flex items-center justify-between mb-2">
                 <span class="text-xs font-bold text-slate-500 dark:text-slate-400">Database Storage</span>
@@ -61,15 +61,15 @@
             </div>
         </div>
 
-        <!-- Plan Status (Spec Section 9.2: Version 4.1.0) -->
+        <!-- Plan Status (Version 4.2.0) -->
         <div class="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-slate-500 dark:text-slate-400">Cloudflare D1 Plan</span>
                 <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500/15 text-amber-600 dark:text-amber-400">Hardened</span>
             </div>
             <div class="my-1">
-                <div class="text-lg font-black text-emerald-600 dark:text-emerald-400">Free Tier (v4.1.0)</div>
-                <div class="text-[11px] font-semibold text-slate-400">Ledger-Backed & Strict RBAC</div>
+                <div class="text-lg font-black text-emerald-600 dark:text-emerald-400">Free Tier (v4.2.0)</div>
+                <div class="text-[11px] font-semibold text-slate-400">Warehouse, Auto Code-128 &amp; RBAC</div>
             </div>
         </div>
     </div>
@@ -86,7 +86,7 @@
                     </div>
                     <div>
                         <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">
-                            နှစ်အလိုက် ဒေတာ Backup နှင့် အီးမေးလ်ပို့ခြင်း (Excel & Full JSON)
+                            နှစ်အလိုက် ဒေတာ Backup နှင့် အီးမေးလ်ပို့ခြင်း (Excel &amp; Full JSON)
                         </h3>
                         <p class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
                             Database ရှိ ဇယားအားလုံးကို Excel (.xls) အီးမေးလ်ပို့ခြင်း သို့မဟုတ် Full JSON ဖိုင်ဖြင့် တိုက်ရိုက်သိမ်းဆည်းနိုင်သည်
@@ -186,10 +186,10 @@
             </div>
             <div>
                 <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">
-                    ဝန်ထမ်းအကောင့်များ စီမံခန့်ခွဲခြင်းနှင့် စကားဝှက် ပြန်လည်သတ်မှတ်ပေးခြင်း (Admin User & RBAC Control)
+                    ဝန်ထမ်းအကောင့်များ စီမံခန့်ခွဲခြင်းနှင့် စကားဝှက် ပြန်လည်သတ်မှတ်ပေးခြင်း (Admin User &amp; RBAC Control)
                 </h3>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                    စကားဝှက်များကို PBKDF2-SHA256 ဖြင့် One-Way Hash လုပ်သိမ်းဆည်းထားပါသည်။ ဝန်ထမ်းစကားဝှက်မေ့ပါက Admin မှ စကားဝှက်အသစ် တိုက်ရိုက်သတ်မှတ်ပေးနိုင်သလို Role နှင့် ဆိုင်ခွဲများကိုလည်း ပြောင်းလဲပေးနိုင်ပါသည်။
+                    စကားဝှက်များကို PBKDF2-SHA256 ဖြင့် One-Way Hash လုပ်သိမ်းဆည်းထားပါသည်။ ဝန်ထမ်းစကားဝှက်မေ့ပါက Admin မှ စကားဝှက်အသစ် တိုက်ရိုက်သတ်မှတ်ပေးနိုင်သလို Role နှင့် ဆိုင်ခွဲ/ဂိုဒေါင်များကိုလည်း ပြောင်းလဲပေးနိုင်ပါသည်။
                 </p>
             </div>
         </div>
@@ -213,9 +213,9 @@
                     class="w-full px-3.5 py-2.5 text-xs font-mono font-bold bg-slate-100 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 cursor-not-allowed">
             </div>
 
-            <!-- 3. User Role & Assigned Branch (Readonly) -->
+            <!-- 3. User Role & Assigned Location (Readonly) -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">တာဝန်နှင့် ဆိုင်ခွဲ (Role & Branch)</label>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">တာဝန်နှင့် ဆိုင်ခွဲ/ဂိုဒေါင် (Role &amp; Location)</label>
                 <input type="text" id="setting-selected-role-branch" readonly placeholder="-"
                     class="w-full px-3.5 py-2.5 text-xs font-bold bg-slate-100 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl text-emerald-600 dark:text-emerald-400 cursor-not-allowed">
             </div>

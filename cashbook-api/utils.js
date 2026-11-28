@@ -1,10 +1,10 @@
 // =============================================================================
 // FILE 1 OF 5: cashbook-api/utils.js
 // SHARED HELPERS, KYAT/QTY MATH, RBAC MATRIX, AUTO SKU/BARCODE & AUTH
-// Version: 4.2.0 (Warehouse #6, Auto Code-128 SKU/Barcode & Cashier Stock Entry)
+// Version: 4.3.0 (Dedicated Opening Stock RBAC & Stock/Yarn Shop Category)
 // =============================================================================
 
-export const APP_VERSION = "4.2.0";
+export const APP_VERSION = "4.3.0";
 export const MM_OFFSET = "+390 minutes";
 export const MMT_OFFSET_MS = 390 * 60 * 1000; // UTC+6:30 in milliseconds
 export const HIGH_VALUE_ADJUSTMENT_THRESHOLD_KYAT = 50000;
@@ -167,7 +167,7 @@ export function roundQty(val) {
 }
 
 // =============================================================================
-// ROLE & PERMISSION MATRIX (Includes Cashier Opening/Stock Entry, No Approval)
+// ROLE & PERMISSION MATRIX (Opening Stock Restricted to Admin & Finance)
 // =============================================================================
 
 export function normalizeRole(rawRole) {
@@ -184,13 +184,13 @@ export const PERMISSIONS = {
     "product.bulk_import": ["admin", "finance"],
     "product.view_cost": ["admin", "finance", "branch_manager"],
 
-    // All staff (including cashier) can view/create/submit/delete-draft opening stock directly
-    "opening.create": ["admin", "finance", "branch_manager", "cashier"],
-    "opening.submit": ["admin", "finance", "branch_manager", "cashier"],
+    // Dedicated Opening Stock Menu: Admin & Finance only
+    "opening.create": ["admin", "finance"],
+    "opening.submit": ["admin", "finance"],
     "opening.approve": ["admin", "finance"],
     "opening.reject": ["admin", "finance"],
-    "opening.view": ["admin", "finance", "branch_manager", "cashier"],
-    "opening.delete": ["admin", "finance", "branch_manager", "cashier"],
+    "opening.view": ["admin", "finance"],
+    "opening.delete": ["admin", "finance"],
 
     "adjustment.create": ["admin", "finance", "branch_manager", "cashier"],
     "adjustment.submit": ["admin", "finance", "branch_manager", "cashier"],
@@ -325,33 +325,47 @@ export async function isWarehouseBranch(db, branchId) {
 }
 
 // =============================================================================
-// RACE-SAFE AUTO SKU & CODE-128 BARCODE GENERATOR (SLK-0001)
+// SHOP CATEGORY ('stock' vs 'yarn') & AUTO SKU/CODE-128 GENERATOR
 // =============================================================================
 
-export function getCategoryPrefix(category = "") {
+export function normalizeShopCategory(rawShopCategory = "", fallbackCategory = "") {
+    const raw = String(rawShopCategory || "").trim().toLowerCase();
+    if (raw === "yarn" || raw === "yarns" || raw.includes("ချည်")) {
+        return "yarn";
+    }
+    if (raw === "stock" || raw === "garment" || raw === "garments" || raw.includes("အထည်")) {
+        return "stock";
+    }
+    const cat = String(fallbackCategory || "").trim().toLowerCase();
+    if (cat.includes("ချည်") || cat.includes("yarn")) {
+        return "yarn";
+    }
+    return "stock";
+}
+
+export function getCategoryPrefix(category = "", shopCategory = "stock") {
     const c = String(category || "").trim().toLowerCase();
-    if (c.includes("ပိုး") || c.includes("silk")) return "SLK";
+    if (c.includes("ပိုး") && !c.includes("ချည်")) return "SLK";
+    if (c.includes("silk") && !c.includes("yarn")) return "SLK";
     if (c.includes("ပုဆိုး") || c.includes("paso")) return "PS";
     if (c.includes("လုံချည်") || c.includes("longyi")) return "LG";
     if (c.includes("အင်္ကျီ") || c.includes("shirt")) return "SH";
-    if (c.includes("ချည်") || c.includes("yarn")) return "YN";
+    if (c.includes("ချည်") || c.includes("yarn") || shopCategory === "yarn") return "YN";
     if (c.includes("ပိတ်") || c.includes("fabric") || c.includes("cloth")) return "FB";
     if (c.includes("ထဘီ") || c.includes("htamein")) return "HT";
     return "PRD";
 }
 
 /**
- * Generates collision-free SKU and matching Code-128 Barcode (e.g., SLK-0001)
- * - If user provided a custom SKU, keeps it; otherwise generates {PREFIX}-{4-DIGIT SEQ}.
- * - If user provided a custom Barcode (e.g. scanned), keeps it; otherwise sets barcode = sku (Code-128).
+ * Generates collision-free SKU and matching Code-128 Barcode (e.g., SLK-0001, YN-0001)
  */
-export async function generateProductCodes(db, category = "", rawSku = null, rawBarcode = null) {
+export async function generateProductCodes(db, category = "", rawSku = null, rawBarcode = null, shopCategory = "stock") {
     let sku = rawSku && String(rawSku).trim() !== "" ? String(rawSku).trim() : null;
     let barcode = rawBarcode && String(rawBarcode).trim() !== "" ? String(rawBarcode).trim() : null;
 
     if (!sku) {
-        const prefix = getCategoryPrefix(category);
-        for (let attempt = 0; attempt < 20; attempt++) {
+        const prefix = getCategoryPrefix(category, shopCategory);
+        for (let attempt = 0; attempt < 25; attempt++) {
             const seqRow = await db.prepare(`
                 INSERT INTO product_sequences (prefix, last_seq, updated_at)
                 VALUES (?, 1, CURRENT_TIMESTAMP)
@@ -691,8 +705,8 @@ export async function recordLoginAttempt(request, dbOrIsSuccess = null, username
 }
 
 // =============================================================================
-// ONE-TIME V4.2.0 MIGRATION RUNNER
-// (Adds Warehouse #6, product_sequences & cleans Legacy Auto-Opening Baseline)
+// ONE-TIME V4.3.0 MIGRATION RUNNER
+// (Warehouse #6, product_sequences, products.shop_category, Opening RBAC)
 // =============================================================================
 let schemaVerified = false;
 
@@ -712,7 +726,7 @@ export async function ensureSchemaOnce(db) {
     if (schemaVerified || !db) return;
     try {
         const migCheck = await db.prepare(
-            "SELECT version FROM schema_migrations WHERE version = '0004_v4_2_warehouse_and_sku' LIMIT 1"
+            "SELECT version FROM schema_migrations WHERE version = '0005_v4_3_shop_category_and_opening' LIMIT 1"
         ).first().catch(() => null);
 
         if (migCheck) {
@@ -892,6 +906,20 @@ export async function ensureSchemaOnce(db) {
             });
         }
 
+        // Ensure products.shop_category ('stock' | 'yarn') exists and backfill yarns
+        await ensureColumns(db, "products", {
+            shop_category: "TEXT NOT NULL DEFAULT 'stock'"
+        });
+        await db.prepare(
+            "CREATE INDEX IF NOT EXISTS idx_products_shop_category ON products(shop_category)"
+        ).run().catch(() => {});
+        await db.prepare(`
+            UPDATE products
+            SET shop_category = 'yarn'
+            WHERE LOWER(COALESCE(category, '')) LIKE '%ချည်%'
+               OR LOWER(COALESCE(category, '')) LIKE '%yarn%'
+        `).run().catch(() => {});
+
         // Ensure State Machine & Issue columns
         await ensureColumns(db, "stock_transfers", {
             product_id: "INTEGER",
@@ -917,22 +945,20 @@ export async function ensureSchemaOnce(db) {
             status: "TEXT DEFAULT 'completed'"
         });
 
-        // Remove any machine-inserted 'Legacy migration baseline' opening_stock_counts rows
+        // Remove any legacy machine-inserted baseline rows and single-opening partial index
         await db.prepare(
             "DELETE FROM opening_stock_counts WHERE notes = 'Legacy migration baseline'"
         ).run().catch(() => {});
-
-        // Drop single-opening partial index if present so per-product/multi-batch opening entries work cleanly
         await db.prepare("DROP INDEX IF EXISTS uq_one_approved_opening").run().catch(() => {});
 
         await db.prepare(`
             INSERT OR REPLACE INTO schema_migrations (version, description, applied_at)
-            VALUES ('0004_v4_2_warehouse_and_sku', 'Added Main Warehouse #6, product_sequences, cashier opening perms, removed auto-opening', CURRENT_TIMESTAMP)
+            VALUES ('0005_v4_3_shop_category_and_opening', 'Added products.shop_category (stock/yarn) and Admin/Finance dedicated Opening Stock permissions', CURRENT_TIMESTAMP)
         `).run().catch(() => {});
 
         schemaVerified = true;
     } catch (err) {
-        console.error("[v4.2 Auto-Migration Error]:", err.message);
+        console.error("[v4.3 Auto-Migration Error]:", err.message);
     }
 }
 

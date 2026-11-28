@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/core/state.js
 // GLOBAL APPLICATION STATE, RBAC PERMISSION HELPERS & STRICT BRANCH SCOPING
-// Version: 4.2.0 (Adds Warehouse Type State & Cashier Stock Entry Permissions)
+// Version: 4.3.0 (Opening Stock Restricted to Admin & Finance)
 // =============================================================================
 
 function safeParse(key) {
@@ -22,7 +22,7 @@ export function normalizeRole(rawRole) {
 }
 
 /**
- * Frontend UX Permission Matrix (Matches Backend utils.js v4.2.0)
+ * Frontend UX Permission Matrix (Matches Backend utils.js v4.3.0)
  */
 const FRONTEND_PERMISSIONS = {
     "product.create": ["admin", "finance"],
@@ -31,10 +31,11 @@ const FRONTEND_PERMISSIONS = {
     "product.bulk_import": ["admin", "finance"],
     "product.view_cost": ["admin", "finance", "branch_manager"],
 
-    // All staff (including cashier) can enter opening stock directly without approval wait
-    "opening.create": ["admin", "finance", "branch_manager", "cashier"],
-    "opening.submit": ["admin", "finance", "branch_manager", "cashier"],
-    "opening.delete": ["admin", "finance", "branch_manager", "cashier"],
+    // Dedicated Opening Stock Menu: Admin & Finance only
+    "opening.view": ["admin", "finance"],
+    "opening.create": ["admin", "finance"],
+    "opening.submit": ["admin", "finance"],
+    "opening.delete": ["admin", "finance"],
     "opening.approve": ["admin", "finance"],
     "opening.reject": ["admin", "finance"],
 

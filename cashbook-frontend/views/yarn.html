@@ -166,8 +166,8 @@
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ပမာဏ (ပေါင် / လိပ် / ထုပ်) *</label>
-                <input type="number" id="issue-quantity" min="0.1" step="any" required placeholder="0" 
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ပမာဏ (ပေါင် / လိပ် / ထုပ် / အောင်စ / ခင်) *</label>
+                <input type="number" id="issue-quantity" min="0.001" step="any" required placeholder="0" 
                     class="w-full text-lg font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-1.5 text-emerald-600 dark:text-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500">
             </div>
 
@@ -234,7 +234,15 @@
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit)</label>
                     <input type="text" id="edit-yarn-unit" list="yarn-unit-suggestions" value="ပေါင်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <datalist id="yarn-unit-suggestions">
-                        <option value="ပေါင်"><option value="lb"><option value="လိပ်"><option value="ထုပ်"><option value="ကီလို">
+                        <option value="ပေါင်">
+                        <option value="လိပ်">
+                        <option value="ထုပ်">
+                        <option value="အောင်စ">
+                        <option value="ကီလို">
+                        <option value="ခင်">
+                        <option value="lb">
+                        <option value="oz">
+                        <option value="kg">
                     </datalist>
                 </div>
             </div>

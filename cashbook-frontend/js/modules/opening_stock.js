@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/opening_stock.js
 // DEDICATED OPENING STOCK MODULE (ADDITIVE MULTI-BATCH, AUTO SKU & SHOP MAPPING)
-// Version: 4.3.0 (Fixed: Branch Filter Defaults to ALL Branches & Warehouse)
+// Version: 4.3.1 (Standard Units Matrix, Decimal Qty Math & Auto ALL-Branch Filter)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -110,11 +110,15 @@ function bindEvents() {
     autocompleteInput?.addEventListener("focus", renderAutocompleteSuggestions);
     clearAutoBtn?.addEventListener("click", clearAutocompleteSelection);
 
+    // Smart Unit Preset toggle on Shop Category change
     document.getElementById("oe-shop-category")?.addEventListener("change", (e) => {
         const val = e.target.value;
         const sizeInput = document.getElementById("oe-size");
-        if (sizeInput && (!sizeInput.value || sizeInput.value === "ထည်" || sizeInput.value === "ပေါင်")) {
-            sizeInput.value = val === "yarn" ? "ပေါင်" : "ထည်";
+        if (sizeInput) {
+            // Only switch default if input is empty or on previous standard defaults
+            if (!sizeInput.value || sizeInput.value === "ထည်" || sizeInput.value === "ပေါင်") {
+                sizeInput.value = val === "yarn" ? "ပေါင်" : "ထည်";
+            }
         }
     });
 
@@ -175,7 +179,7 @@ async function loadBranches() {
             const icon = isWarehouseObj(b) ? "🏭 " : "";
             filterSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
         });
-        // အမြဲတမ်း ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL) ကို Default အဖြစ် အလိုအလျောက် သတ်မှတ်သည်
+        // Always default Opening Stock view to ALL Branches and Warehouse
         filterSelect.value = "ALL";
     }
 
@@ -250,7 +254,7 @@ function updateKPIs(data) {
     const uniqueLocations = new Set(data.map(item => item.branch_id)).size;
 
     setKPI(1, "Opening Types", totalTypes, "fa-clipboard-check", "teal");
-    setKPI(2, "Opening Balances", totalStock, "fa-boxes-stacked", "emerald");
+    setKPI(2, "Opening Balances", roundQty(totalStock), "fa-boxes-stacked", "emerald");
     setKPI(3, "Opening Value", state.canViewCost() ? totalValuation : "-", "fa-vault", "amber");
     setKPI(4, "Active Locations", uniqueLocations, "fa-store", "blue");
 }
@@ -280,6 +284,7 @@ function filterAndRender() {
             item.category,
             item.pattern,
             item.color,
+            item.size,
             item.branch_name,
             item.branch_code
         ].filter(Boolean).join(" ").toLowerCase();
@@ -359,7 +364,7 @@ function renderTable() {
             <td class="py-2 px-4 text-left text-xs font-extrabold text-slate-900 dark:text-white min-w-[180px] truncate" title="${ui.escapeHtml(item.item_name || "-")}">${ui.escapeHtml(item.item_name || "-")}</td>
             <td class="py-2 px-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 w-24 truncate" title="${ui.escapeHtml(item.pattern || "-")}">${ui.escapeHtml(item.pattern || "-")}</td>
             <td class="py-2 px-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 w-24 truncate" title="${ui.escapeHtml(item.color || "-")}">${ui.escapeHtml(item.color || "-")}</td>
-            <td class="py-2 px-3 text-center font-mono text-xs font-bold text-slate-500 w-20">${ui.escapeHtml(item.size || "ထည်")}</td>
+            <td class="py-2 px-3 text-center font-mono text-xs font-bold text-slate-600 dark:text-slate-300 w-20">${ui.escapeHtml(item.size || "ထည်")}</td>
             <td class="py-2 px-4 text-right font-mono text-sm font-bold text-slate-700 dark:text-slate-300 w-28">${costDisplay}</td>
             <td class="py-2 px-4 text-right font-mono text-sm font-bold text-blue-600 dark:text-blue-400 w-28">${Number(item.wholesale_price || 0).toLocaleString()}</td>
             <td class="py-2 px-4 text-right font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400 w-28">${Number(item.retail_price || 0).toLocaleString()}</td>
@@ -419,7 +424,7 @@ function openEntryModal(itemToEdit = null) {
         document.getElementById("oe-item-id").value = itemToEdit.item_id;
         document.getElementById("oe-product-id").value = itemToEdit.product_id;
         document.getElementById("oe-branch-id").value = itemToEdit.branch_id;
-        document.getElementById("oe-branch-id").disabled = true; // Location lock on edit
+        document.getElementById("oe-branch-id").disabled = true;
         document.getElementById("oe-shop-category").value = itemToEdit.shop_category || "stock";
         document.getElementById("oe-date").value = itemToEdit.as_of_date || getLocalTodayDate();
 
@@ -427,7 +432,7 @@ function openEntryModal(itemToEdit = null) {
         document.getElementById("oe-item-name").value = itemToEdit.item_name || "";
         document.getElementById("oe-pattern").value = itemToEdit.pattern || "";
         document.getElementById("oe-color").value = itemToEdit.color || "";
-        document.getElementById("oe-size").value = itemToEdit.size || "ထည်";
+        document.getElementById("oe-size").value = itemToEdit.size || (itemToEdit.shop_category === "yarn" ? "ပေါင်" : "ထည်");
         document.getElementById("oe-cost-price").value = itemToEdit.cost_price || 0;
         document.getElementById("oe-wholesale-price").value = itemToEdit.wholesale_price || 0;
         document.getElementById("oe-retail-price").value = itemToEdit.retail_price || 0;
@@ -458,9 +463,10 @@ function openEntryModal(itemToEdit = null) {
             document.getElementById("oe-branch-id").value = String(activeBranch);
         }
 
-        document.getElementById("oe-shop-category").value = "stock";
+        const defaultShopCat = "stock";
+        document.getElementById("oe-shop-category").value = defaultShopCat;
         document.getElementById("oe-date").value = getLocalTodayDate();
-        document.getElementById("oe-size").value = "ထည်";
+        document.getElementById("oe-size").value = defaultShopCat === "yarn" ? "ပေါင်" : "ထည်";
         document.getElementById("oe-cost-price").value = 0;
         document.getElementById("oe-wholesale-price").value = 0;
         document.getElementById("oe-retail-price").value = 0;
@@ -525,7 +531,7 @@ function renderAutocompleteSuggestions() {
                 <div>
                     <div class="font-extrabold text-slate-900 dark:text-white">${ui.escapeHtml(p.item_name)}</div>
                     <div class="text-[11px] text-slate-400 font-mono">
-                        ${ui.escapeHtml(p.sku || "-")} • <span class="text-teal-500 font-bold">${ui.escapeHtml(p.category)}</span> ${p.color ? `• ${ui.escapeHtml(p.color)}` : ""}
+                        ${ui.escapeHtml(p.sku || "-")} • <span class="text-teal-500 font-bold">${ui.escapeHtml(p.category)}</span> ${p.color ? `• ${ui.escapeHtml(p.color)}` : ""} (${ui.escapeHtml(p.size || "ထည်")})
                     </div>
                 </div>
                 <div class="text-right font-mono text-[11px]">
@@ -546,12 +552,13 @@ function selectAutocompleteProduct(p) {
     document.getElementById("oe-autocomplete-list")?.classList.add("hidden");
     document.getElementById("btn-clear-oe-autocomplete")?.classList.remove("hidden");
 
-    document.getElementById("oe-shop-category").value = p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock");
+    const shopCat = p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock");
+    document.getElementById("oe-shop-category").value = shopCat;
     document.getElementById("oe-category").value = p.category || "";
     document.getElementById("oe-item-name").value = p.item_name || "";
     document.getElementById("oe-pattern").value = p.pattern || "";
     document.getElementById("oe-color").value = p.color || "";
-    document.getElementById("oe-size").value = p.size || "ထည်";
+    document.getElementById("oe-size").value = p.size || (shopCat === "yarn" ? "ပေါင်" : "ထည်");
     document.getElementById("oe-cost-price").value = p.cost_price || 0;
     document.getElementById("oe-wholesale-price").value = p.wholesale_price || 0;
     document.getElementById("oe-retail-price").value = p.retail_price || 0;
@@ -587,7 +594,7 @@ async function submitEntryForm(e) {
     const itemName = document.getElementById("oe-item-name")?.value.trim();
     const pattern = document.getElementById("oe-pattern")?.value.trim() || null;
     const color = document.getElementById("oe-color")?.value.trim() || null;
-    const size = document.getElementById("oe-size")?.value.trim() || "ထည်";
+    const size = document.getElementById("oe-size")?.value.trim() || (shopCategory === "yarn" ? "ပေါင်" : "ထည်");
 
     const costPrice = parseAnyNumber(document.getElementById("oe-cost-price")?.value, true);
     const wholesalePrice = parseAnyNumber(document.getElementById("oe-wholesale-price")?.value, true);
@@ -605,7 +612,6 @@ async function submitEntryForm(e) {
 
     try {
         if (itemId) {
-            // Edit mode
             await api.put(`/opening-stock/item/${itemId}`, {
                 opening_qty: openingQty,
                 as_of_date: asOfDate,
@@ -621,7 +627,6 @@ async function submitEntryForm(e) {
             });
             ui.toast.success("Opening Stock မှတ်တမ်း ပြင်ဆင်ပြီးပါပြီ");
         } else {
-            // Add mode (Additive)
             await api.post("/opening-stock/entry", {
                 branch_id: branchId,
                 as_of_date: asOfDate,
@@ -820,8 +825,13 @@ function downloadCsvTemplate() {
     const header = "NO,DATE,SKU,BARCODE,SHOP CATEGORY,CATEGORY,ITEM NAME,PATTERN,COLOR,UNIT,COST PRICE,WHOLESALE,RETAIL,OPENING QTY,SHOP NAME\n";
     const sampleRows = [
         "1,2026-11-28,,,Stock,ပုဆိုး,မန္တလေးပိုးပုဆိုး,အကွက်,နက်ပြာ,ထည်,25000,32000,35000,20,Main Warehouse",
-        "2,2026-11-28,,,Stock,လုံချည်,ရခိုင်လုံချည်,အဆင်စိပ်,ပန်းရောင်,ထည်,18000,22000,24000,15,Shop 1",
-        "3,2026-11-28,,,Yarn,ချည်,ပိုးချည် 2/80,,ရွှေဝါ,ပေါင်,21000,25000,28000,40,Main Warehouse"
+        "2,2026-11-28,,,Stock,ပိုးပိတ်စ,ရွှေချည်ထိုး ပိုးပိတ်စ,ရွှေပန်း,ရွှေဝါ,ကိုက်,35000,45000,50000,60,Main Warehouse",
+        "3,2026-11-28,,,Stock,ဝမ်းဆက်,မန္တလေးပိုးချိတ် ဝမ်းဆက်,ချိတ်အဆင်,ပန်းရောင်,စုံ,45000,55000,60000,15,Shop 1",
+        "4,2026-11-28,,,Stock,အင်္ကျီ,ပိုးအင်္ကျီ ရင်ဖုံး,,အဖြူ,ခု,18000,22000,25000,30,Shop 2",
+        "5,2026-11-28,,,Yarn,ချည်,ပိုးချည် 2/80,,ရွှေဝါ,ပေါင်,21000,25000,28000,40,Main Warehouse",
+        "6,2026-11-28,,,Yarn,ချည်,ရွှေချည်လိပ်,,ရွှေရောင်,လိပ်,8000,10000,12000,50,Main Warehouse",
+        "7,2026-11-28,,,Yarn,ချည်,ငွေချည်နု,,ငွေရောင်,အောင်စ,4500,6000,7000,80,Main Warehouse",
+        "8,2026-11-28,,,Yarn,ချည်,ဝါချည်ခင်,,အနီ,ခင်,3500,4500,5000,100,Main Warehouse"
     ].join("\n");
 
     const content = header + sampleRows + "\n";

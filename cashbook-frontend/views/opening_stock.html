@@ -1,21 +1,12 @@
-<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.2 - Unit Select Dropdown) -->
+<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.3 - Global Header Branch Sync) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
     <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
         
-        <!-- ဘယ်ဘက်ခြမ်း: Shop Name, Shop Category (Stock/Yarn), Category Selectors & Search Box -->
-        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[320px]">
-            <!-- 1. Shop Name Filter -->
-            <div class="relative w-48 md:w-52 shrink-0">
-                <i class="fa-solid fa-store text-emerald-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                <select id="os-branch-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
-                    <!-- Populated dynamically -->
-                </select>
-                <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            </div>
-
-            <!-- 2. Shop Category Filter (Stock vs Yarn) -->
+        <!-- ဘယ်ဘက်ခြမ်း: Shop Category (Stock/Yarn), Category Selectors & Search Box -->
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+            <!-- 1. Shop Category Filter (Stock vs Yarn) -->
             <div class="relative w-40 shrink-0">
                 <i class="fa-solid fa-layer-group text-teal-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 <select id="os-shop-cat-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
@@ -26,7 +17,7 @@
                 <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             </div>
 
-            <!-- 3. Category Filter -->
+            <!-- 2. Category Filter -->
             <div class="relative w-40 shrink-0">
                 <i class="fa-solid fa-tags text-blue-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 <select id="os-category-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
@@ -35,7 +26,7 @@
                 <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             </div>
 
-            <!-- 4. Live Search Input -->
+            <!-- 3. Live Search Input -->
             <div class="relative flex-1 min-w-[200px] max-w-sm">
                 <i class="fa-solid fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                 <input type="text" id="os-search" placeholder="SKU / Barcode / ပစ္စည်းအမည် / ဆိုင်ခွဲ ရှာရန်..." 

@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.1 - Standard Units Matrix) -->
+<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.2 - Unit Select Dropdown) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
@@ -199,7 +199,7 @@
                 </div>
             </div>
 
-            <!-- Row 4: Pattern, Color & Units (Standard Units Matrix) -->
+            <!-- Row 4: Pattern, Color & Units (Real 1-Click Select Dropdown) -->
             <div class="grid grid-cols-3 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဒီဇိုင်း / အဆင် (Pattern)</label>
@@ -213,30 +213,30 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit / Size) *</label>
-                    <input type="text" id="oe-size" list="oe-unit-suggestions" value="ထည်" placeholder="ထည် / စုံ / ကိုက် / ပေါင် / လိပ်"
-                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
-                    <!-- Standard Comprehensive Unit Presets for Textiles & Garments -->
-                    <datalist id="oe-unit-suggestions">
-                        <!-- အထည် / ကုန်ချော ယူနစ်များ -->
-                        <option value="ထည်">
-                        <option value="ခု">
-                        <option value="စုံ">
-                        <option value="ဒါဇင်">
-                        <option value="ကိုက်">
-                        <option value="လိပ်">
-                        <option value="ထုပ်">
-                        <option value="Free Size">
-                        <option value="S">
-                        <option value="M">
-                        <option value="L">
-                        <option value="XL">
-                        <option value="2XL">
-                        <!-- ချည် / ကုန်ကြမ်း ယူနစ်များ -->
-                        <option value="ပေါင်">
-                        <option value="အောင်စ">
-                        <option value="ကီလို">
-                        <option value="ခင်">
-                    </datalist>
+                    <select id="oe-size" required
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer">
+                        <optgroup label="အထည် / ကုန်ချော (Stock)">
+                            <option value="ထည်" selected>ထည်</option>
+                            <option value="ခု">ခု</option>
+                            <option value="စုံ">စုံ</option>
+                            <option value="ဒါဇင်">ဒါဇင်</option>
+                            <option value="ကိုက်">ကိုက်</option>
+                            <option value="လိပ်">လိပ်</option>
+                            <option value="ထုပ်">ထုပ်</option>
+                            <option value="Free Size">Free Size</option>
+                            <option value="S">S</option>
+                            <option value="M">M</option>
+                            <option value="L">L</option>
+                            <option value="XL">XL</option>
+                            <option value="2XL">2XL</option>
+                        </optgroup>
+                        <optgroup label="ချည် / ကုန်ကြမ်း (Yarn)">
+                            <option value="ပေါင်">ပေါင်</option>
+                            <option value="အောင်စ">အောင်စ</option>
+                            <option value="ကီလို">ကီလို</option>
+                            <option value="ခင်">ခင်</option>
+                        </optgroup>
+                    </select>
                 </div>
             </div>
 

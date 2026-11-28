@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>မြကမ္ဘာစိုး ပိုးထည်တိုက် - POS & စာရင်းကိုင်စနစ်</title>
+    <title>မြကမ္ဘာစိုး ပိုးထည်တိုက် - POS &amp; စာရင်းကိုင်စနစ်</title>
 
     <!-- Minimal Emerald "မြ" SVG Favicon -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='26' fill='%23064e3b'/%3E%3Crect x='5' y='5' width='110' height='110' rx='22' fill='none' stroke='%23c9a85c' stroke-width='1.5'/%3E%3Ctext x='60' y='62' text-anchor='middle' dominant-baseline='central' font-family='Padauk,Pyidaungsu,sans-serif' font-size='58' font-weight='600' fill='%23e8d19a'%3E%E1%80%99%E1%80%BC%3C/text%3E%3C/svg%3E" />
@@ -468,18 +468,24 @@ textarea:focus-visible {
 
                         <button type="button" data-view="customers" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
                             <i class="fa-solid fa-users w-5 text-center text-base"></i>
-                            <span>Customers & Suppliers</span>
+                            <span>Customers &amp; Suppliers</span>
                         </button>
                     </div>
 
                     <!-- 3. INVENTORY & MATERIALS -->
                     <div class="space-y-0.5">
-                        <div class="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Inventory & Materials</div>
+                        <div class="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Inventory &amp; Materials</div>
                         
                         <!-- Main Warehouse (Location #6 Shortcut) -->
                         <button type="button" id="nav-warehouse" data-view="warehouse" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
                             <i class="fa-solid fa-warehouse w-5 text-center text-base text-sky-400"></i>
                             <span>Main Warehouse</span>
+                        </button>
+
+                        <!-- Opening Stock (Dedicated Menu - Admin & Finance Only) -->
+                        <button type="button" id="nav-opening-stock" data-view="opening_stock" class="nav-item hidden flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
+                            <i class="fa-solid fa-clipboard-check w-5 text-center text-base text-teal-400"></i>
+                            <span>Opening Stock</span>
                         </button>
 
                         <!-- Purchases -->
@@ -509,13 +515,13 @@ textarea:focus-visible {
                         <!-- Damage & Waste -->
                         <button type="button" data-view="waste" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">
                             <i class="fa-solid fa-box-open w-5 text-center text-base text-amber-500"></i>
-                            <span>Damage & Waste</span>
+                            <span>Damage &amp; Waste</span>
                         </button>
                     </div>
 
                     <!-- 4. REPORTS & MANAGEMENT -->
                     <div class="space-y-0.5">
-                        <div class="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Reports & Management</div>
+                        <div class="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Reports &amp; Management</div>
                         
                         <!-- Stock Report -->
                         <button type="button" data-view="stock_report" class="nav-item flex items-center gap-3 w-full px-3.5 py-2 rounded-xl transition text-slate-400 hover:bg-slate-900 hover:text-white cursor-pointer">

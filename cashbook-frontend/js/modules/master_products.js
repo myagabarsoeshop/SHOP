@@ -331,7 +331,7 @@ async function submitMasterProduct(e) {
         item_name: document.getElementById("master-prod-name")?.value.trim(),
         pattern: document.getElementById("master-prod-pattern")?.value.trim() || null,
         color: document.getElementById("master-prod-color")?.value.trim() || null,
-        size: document.getElementById("master-prod-size")?.value.trim() || "ထည်",
+        size: document.getElementById("master-prod-size")?.value.trim() || (document.getElementById("master-prod-shop-category")?.value === "yarn" ? "ပေါင်" : "ထည်"),
         cost_price: parseAnyNumber(document.getElementById("master-prod-cost")?.value, true),
         retail_price: parseAnyNumber(document.getElementById("master-prod-retail")?.value, true),
         wholesale_price: parseAnyNumber(document.getElementById("master-prod-wholesale")?.value, true),

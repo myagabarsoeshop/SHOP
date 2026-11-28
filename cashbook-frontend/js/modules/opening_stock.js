@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/opening_stock.js
 // DEDICATED OPENING STOCK MODULE (ADDITIVE MULTI-BATCH, AUTO SKU & SHOP MAPPING)
-// Version: 4.3.1 (Standard Units Matrix, Decimal Qty Math & Auto ALL-Branch Filter)
+// Version: 4.3.2 (Safe Unit Select Dropdown Helper + Decimal Qty + ALL-Branch Filter)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -64,6 +64,16 @@ function isWarehouseObj(b) {
         String(b.code || "").toUpperCase() === "WH";
 }
 
+function setSelectUnitValue(unitVal) {
+    const sel = document.getElementById("oe-size");
+    if (!sel) return;
+    const clean = String(unitVal || "ထည်").trim() || "ထည်";
+    if (sel.tagName === "SELECT" && !Array.from(sel.options).some(o => o.value === clean)) {
+        sel.add(new Option(clean, clean));
+    }
+    sel.value = clean;
+}
+
 export async function initOpeningStock() {
     if (!state.isAdmin()) {
         ui.toast.error("Opening Stock စာရင်းကို Admin နှင့် Finance သာ အသုံးပြုခွင့်ရှိပါသည်");
@@ -113,12 +123,9 @@ function bindEvents() {
     // Smart Unit Preset toggle on Shop Category change
     document.getElementById("oe-shop-category")?.addEventListener("change", (e) => {
         const val = e.target.value;
-        const sizeInput = document.getElementById("oe-size");
-        if (sizeInput) {
-            // Only switch default if input is empty or on previous standard defaults
-            if (!sizeInput.value || sizeInput.value === "ထည်" || sizeInput.value === "ပေါင်") {
-                sizeInput.value = val === "yarn" ? "ပေါင်" : "ထည်";
-            }
+        const sizeEl = document.getElementById("oe-size");
+        if (sizeEl && (!sizeEl.value || sizeEl.value === "ထည်" || sizeEl.value === "ပေါင်")) {
+            setSelectUnitValue(val === "yarn" ? "ပေါင်" : "ထည်");
         }
     });
 
@@ -179,7 +186,6 @@ async function loadBranches() {
             const icon = isWarehouseObj(b) ? "🏭 " : "";
             filterSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
         });
-        // Always default Opening Stock view to ALL Branches and Warehouse
         filterSelect.value = "ALL";
     }
 
@@ -432,7 +438,7 @@ function openEntryModal(itemToEdit = null) {
         document.getElementById("oe-item-name").value = itemToEdit.item_name || "";
         document.getElementById("oe-pattern").value = itemToEdit.pattern || "";
         document.getElementById("oe-color").value = itemToEdit.color || "";
-        document.getElementById("oe-size").value = itemToEdit.size || (itemToEdit.shop_category === "yarn" ? "ပေါင်" : "ထည်");
+        setSelectUnitValue(itemToEdit.size || (itemToEdit.shop_category === "yarn" ? "ပေါင်" : "ထည်"));
         document.getElementById("oe-cost-price").value = itemToEdit.cost_price || 0;
         document.getElementById("oe-wholesale-price").value = itemToEdit.wholesale_price || 0;
         document.getElementById("oe-retail-price").value = itemToEdit.retail_price || 0;
@@ -466,7 +472,7 @@ function openEntryModal(itemToEdit = null) {
         const defaultShopCat = "stock";
         document.getElementById("oe-shop-category").value = defaultShopCat;
         document.getElementById("oe-date").value = getLocalTodayDate();
-        document.getElementById("oe-size").value = defaultShopCat === "yarn" ? "ပေါင်" : "ထည်";
+        setSelectUnitValue(defaultShopCat === "yarn" ? "ပေါင်" : "ထည်");
         document.getElementById("oe-cost-price").value = 0;
         document.getElementById("oe-wholesale-price").value = 0;
         document.getElementById("oe-retail-price").value = 0;
@@ -558,7 +564,7 @@ function selectAutocompleteProduct(p) {
     document.getElementById("oe-item-name").value = p.item_name || "";
     document.getElementById("oe-pattern").value = p.pattern || "";
     document.getElementById("oe-color").value = p.color || "";
-    document.getElementById("oe-size").value = p.size || (shopCat === "yarn" ? "ပေါင်" : "ထည်");
+    setSelectUnitValue(p.size || (shopCat === "yarn" ? "ပေါင်" : "ထည်"));
     document.getElementById("oe-cost-price").value = p.cost_price || 0;
     document.getElementById("oe-wholesale-price").value = p.wholesale_price || 0;
     document.getElementById("oe-retail-price").value = p.retail_price || 0;

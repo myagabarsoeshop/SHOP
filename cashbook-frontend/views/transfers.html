@@ -1,5 +1,4 @@
-<!-- cashbook-frontend/views/transfers.html -->
-
+<!-- cashbook-frontend/views/transfers.html (Version 4.2.0) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Action Toolbar (Standardized Pro Layout) -->
@@ -17,7 +16,7 @@
 
             <div class="relative flex-1 max-w-md">
                 <i class="fa-solid fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
-                <input type="text" id="trf-search" placeholder="လွှဲပြောင်းကုတ် / ပစ္စည်းအမည် / ဆိုင်ခွဲ / Status ရှာရန်..."
+                <input type="text" id="trf-search" placeholder="လွှဲပြောင်းကုတ် / ပစ္စည်းအမည် / ဂိုဒေါင် / ဆိုင်ခွဲ / Status ရှာရန်..."
                     class="w-full pl-9 pr-4 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-slate-900 dark:text-white transition shadow-sm">
             </div>
         </div>
@@ -45,7 +44,7 @@
 
     <!-- Transfers History Table (13 Columns - State Machine Status & Actions) -->
     <div class="flex-1 overflow-x-auto overflow-y-auto relative">
-        <table class="w-full text-left border-collapse min-w-[1550px]">
+        <table class="w-full text-left border-collapse min-w-[1600px]">
             <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
                 <tr class="h-11">
                     <th class="py-2.5 px-3 w-12 text-center">NO</th>
@@ -56,11 +55,11 @@
                     <th class="py-2.5 px-3 w-24 text-left">COLOR</th>
                     <th class="py-2.5 px-3 w-20 text-left">UNIT</th>
                     <th class="py-2.5 px-4 w-28 text-right">QTY</th>
-                    <th class="py-2.5 px-4 w-32 text-left">FROM SHOP</th>
-                    <th class="py-2.5 px-4 w-32 text-left">TO SHOP</th>
-                    <th class="py-2.5 px-4 min-w-[200px] text-left">STATUS & REMARK</th>
+                    <th class="py-2.5 px-4 w-40 text-left">FROM LOCATION</th>
+                    <th class="py-2.5 px-4 w-40 text-left">TO LOCATION</th>
+                    <th class="py-2.5 px-4 min-w-[200px] text-left">STATUS &amp; REMARK</th>
                     <th class="py-2.5 px-4 w-40 text-left">TRF NO</th>
-                    <th class="py-2.5 px-3 w-32 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
+                    <th class="py-2.5 px-3 w-36 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
                         ACTION
                     </th>
                 </tr>
@@ -83,21 +82,22 @@
 
 <!-- Common Transfer Remarks Datalist -->
 <datalist id="trf-remark-datalist">
+    <option value="ပင်မ ဂိုဒေါင်မှ ဆိုင်ခွဲသို့ ဖြည့်တင်းပေးပို့ခြင်း">
     <option value="အရောင်းဆိုင်ခွဲသို့ ဖြည့်တင်းပေးပို့ခြင်း">
     <option value="ကားဂိတ်မှ တင်ပေးလိုက်သည်">
-    <option value="ပင်မဆိုင်သို့ ပြန်လည်ပို့ဆောင်ခြင်း">
+    <option value="ဆိုင်ခွဲမှ ပင်မ ဂိုဒေါင်သို့ ပြန်ပို့ခြင်း">
     <option value="ဖောက်သည် အော်ဒါအတွက် လွှဲပြောင်းခြင်း">
 </datalist>
 
 <!-- ===================================================================== -->
-<!-- Modal 1: Create New Stock Transfer Modal (Spec 4.3 State Machine)     -->
+<!-- Modal 1: Create New Stock Transfer Modal (Warehouse & Branch Ready)   -->
 <!-- ===================================================================== -->
 <div id="create-trf-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
         <div class="p-4 bg-slate-950 text-white flex items-center justify-between shrink-0 border-b border-slate-800">
             <div class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-parachute-box text-purple-400"></i>
-                <span>ဆိုင်ခွဲသို့ ပစ္စည်းလွှဲပြောင်းစာရင်း (Pending) ဖန်တီးမည်</span>
+                <span>ဆိုင်ခွဲ/ဂိုဒေါင်သို့ ပစ္စည်းလွှဲပြောင်းစာရင်း (Pending) ဖန်တီးမည်</span>
             </div>
             <button type="button" id="btn-close-create-trf" class="text-slate-400 hover:text-white text-base cursor-pointer transition">
                 <i class="fa-solid fa-xmark"></i>
@@ -118,7 +118,7 @@
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ခံမည့် ဆိုင်ခွဲ *</label>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ခံမည့် ဆိုင်ခွဲ/ဂိုဒေါင် *</label>
                     <div class="relative">
                         <select id="create-trf-dest-branch" required class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-3.5 pr-8 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer appearance-none">
                             <!-- Dynamic Branch List -->
@@ -134,12 +134,12 @@
 
             <div>
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လွှဲပြောင်းမှု မှတ်ချက် (Remark)</label>
-                <input type="text" id="create-trf-notes" list="trf-remark-datalist" placeholder="ဥပမာ - ကားဂိတ်မှ တင်ပေးလိုက်သည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                <input type="text" id="create-trf-notes" list="trf-remark-datalist" placeholder="ဥပမာ - ပင်မ ဂိုဒေါင်မှ ဆိုင်ခွဲ (၁) သို့ ပို့ခြင်း" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500">
             </div>
 
             <div class="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/50 rounded-xl">
                 <p class="text-[11px] text-purple-700 dark:text-purple-300 font-bold leading-relaxed">
-                    <i class="fa-solid fa-truck-fast mr-1"></i> လွှဲပြောင်းစာရင်း (<b>Pending</b>) အဖြစ် စတင်မှတ်တမ်းတင်ပါမည်။ ပစ္စည်းပို့ဆောင်ချိန်တွင် <b>ပို့မည် (Dispatch)</b> နှိပ်မှသာ ထွက်ဆိုင်မှ စတော့နုတ်ပြီး၊ လက်ခံဆိုင်မှ <b>လက်ခံမည် (Receive)</b> နှိပ်ချိန်တွင် ဝင်ဆိုင်စတော့သို့ ပေါင်းထည့်ပေးပါမည်။
+                    <i class="fa-solid fa-truck-fast mr-1"></i> လွှဲပြောင်းစာရင်း (<b>Pending</b>) အဖြစ် စတင်မှတ်တမ်းတင်ပါမည်။ ပစ္စည်းပို့ဆောင်ချိန်တွင် <b>ပို့မည် (Dispatch)</b> နှိပ်မှသာ ထွက်ဆိုင်/ဂိုဒေါင်မှ စတော့နုတ်ပြီး၊ လက်ခံဆိုင်/ဂိုဒေါင်မှ <b>လက်ခံမည် (Receive)</b> နှိပ်ချိန်တွင် ဝင်စတော့သို့ ပေါင်းထည့်ပေးပါမည်။
                 </p>
             </div>
 

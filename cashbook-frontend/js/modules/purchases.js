@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/modules/purchases.js  
+// FILE: cashbook-frontend/js/modules/purchases.js
 // PURCHASES (STOCK-IN + OWN PRODUCTION) MODULE
-// Version: 4.1.0 (Fixes Paginated Data Bug, ALL-View Guard & RBAC Catalog Lock)
+// Version: 4.2.0 (Sequential Auto Code-128 SKU/Barcode & Barcode Sticker Print)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -39,6 +39,11 @@ function parseAnyNumber(val, isInteger = true) {
     return isInteger ? Math.round(num) : Math.round(num * 1000) / 1000;
 }
 
+function cleanOptionalCode(val) {
+    const s = String(val ?? "").trim();
+    return (!s || s === "-") ? null : s;
+}
+
 function formatVRNo(pur, index) {
     if (pur.vr_no && String(pur.vr_no).trim() !== "") return String(pur.vr_no).trim();
     if (pur.purchase_no && String(pur.purchase_no).trim() !== "") return String(pur.purchase_no).trim();
@@ -57,7 +62,6 @@ function formatVRNo(pur, index) {
 export async function initPurchases() {
     ensureProductionMethodOption();
 
-    // Spec 3.2: Hide quick new product master button if user cannot manage catalog
     const createProdBtn = document.getElementById("btn-open-create-prod-modal");
     if (createProdBtn) {
         if (state.canManageCatalog()) {
@@ -218,10 +222,6 @@ function bindEvents() {
         document.getElementById("new-prod-modal")?.classList.add("hidden");
     });
     document.getElementById("new-prod-form")?.addEventListener("submit", submitNewProductSubModal);
-    document.getElementById("sub-cat")?.addEventListener("input", (e) => {
-        const skuEl = document.getElementById("sub-sku");
-        if (skuEl) skuEl.value = generateAutoSKU(e.target.value.trim());
-    });
 
     document.getElementById("btn-open-new-supplier-modal")?.addEventListener("click", () => {
         document.getElementById("quick-supplier-form")?.reset();
@@ -362,7 +362,6 @@ async function loadPurchases() {
     try {
         const branchId = state.getBranchId();
         const res = await api.get("/purchases", { branch_id: branchId });
-        // Support both paginated { items: [...] } and flat array
         purchasesList = Array.isArray(res.data) ? res.data : (res.data?.items || []);
         currentFilteredPurchases = [...purchasesList];
 
@@ -488,24 +487,38 @@ function renderPurchasesTable() {
         }
 
         const safePurId = ui.escapeHtml(pur.purchase_id || pur.id);
-        let actionButtons = `<span class="text-[10px] text-slate-400 font-bold">Read-Only</span>`;
+        const safeRowKey = ui.escapeHtml(pur.item_row_id || `${pur.purchase_id || pur.id}_${pur.product_id}_${idx}`);
+        const hasCode = Boolean(pur.barcode || pur.sku);
 
-        if (canEdit || canVoid) {
-            actionButtons = `
-                <div class="flex items-center justify-center gap-1.5">
-                    ${canEdit ? `
-                    <button type="button" data-id="${safePurId}" title="ပြင်ဆင်မည်" 
-                        class="btn-edit-pur w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 dark:hover:bg-blue-600 text-blue-600 hover:text-white dark:text-blue-400 dark:hover:text-white rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
-                        <i class="fa-solid fa-pen-to-square text-xs"></i>
-                    </button>` : ""}
-                    ${canVoid ? `
-                    <button type="button" data-id="${safePurId}" title="ဖျက်သိမ်းပြီး စတော့ပြန်ညှိမည်" 
-                        class="btn-delete-pur w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 dark:hover:bg-rose-600 text-rose-500 hover:text-white dark:text-rose-400 dark:hover:text-white rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
-                        <i class="fa-solid fa-trash-can text-xs"></i>
-                    </button>` : ""}
-                </div>
-            `;
+        const btnList = [];
+        if (hasCode) {
+            btnList.push(`
+                <button type="button" data-row-key="${safeRowKey}" title="Code-128 Barcode စတစ်ကာ Print ထုတ်မည်"
+                    class="btn-barcode-pur w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-700 text-slate-700 hover:text-white dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    <i class="fa-solid fa-barcode text-xs"></i>
+                </button>
+            `);
         }
+        if (canEdit) {
+            btnList.push(`
+                <button type="button" data-id="${safePurId}" title="ပြင်ဆင်မည်" 
+                    class="btn-edit-pur w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 dark:hover:bg-blue-600 text-blue-600 hover:text-white dark:text-blue-400 dark:hover:text-white rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    <i class="fa-solid fa-pen-to-square text-xs"></i>
+                </button>
+            `);
+        }
+        if (canVoid) {
+            btnList.push(`
+                <button type="button" data-id="${safePurId}" title="ဖျက်သိမ်းပြီး စတော့ပြန်ညှိမည်" 
+                    class="btn-delete-pur w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 dark:hover:bg-rose-600 text-rose-500 hover:text-white dark:text-rose-400 dark:hover:text-white rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    <i class="fa-solid fa-trash-can text-xs"></i>
+                </button>
+            `);
+        }
+
+        const actionButtons = btnList.length > 0
+            ? `<div class="flex items-center justify-center gap-1">${btnList.join("")}</div>`
+            : `<span class="text-[10px] text-slate-400 font-bold">Read-Only</span>`;
 
         const row = document.createElement("tr");
         row.className = "hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap";
@@ -527,9 +540,19 @@ function renderPurchasesTable() {
             <td class="py-2 px-4 text-left text-xs font-bold text-slate-800 dark:text-slate-200 min-w-[160px] truncate" title="${ui.escapeHtml(pur.supplier_name || "-")}">${ui.escapeHtml(pur.supplier_name || "-")}</td>
             <td class="py-2 px-3 text-left font-mono text-xs font-bold text-slate-500 dark:text-slate-400 w-28 truncate" title="${ui.escapeHtml(refNo)}">${ui.escapeHtml(refNo)}</td>
             <td class="py-2 px-3 text-center font-mono text-xs w-28">${diffBadge}</td>
-            <td class="py-2 px-3 text-center sticky right-0 z-10 w-24">${actionButtons}</td>
+            <td class="py-2 px-3 text-center sticky right-0 z-10 w-32">${actionButtons}</td>
         `;
         tbody.appendChild(row);
+    });
+
+    tbody.querySelectorAll(".btn-barcode-pur").forEach((btn, i) => {
+        btn.onclick = () => {
+            const key = btn.dataset.rowKey;
+            const pur = pageItems.find((p, idx) =>
+                String(p.item_row_id || `${p.purchase_id || p.id}_${p.product_id}_${idx}`) === String(key)
+            ) || pageItems[i];
+            if (pur) ui.printBarcodeLabel(pur);
+        };
     });
 
     tbody.querySelectorAll(".btn-edit-pur").forEach(btn => {
@@ -546,22 +569,9 @@ function renderPurchasesTable() {
     pagination.renderControls("purchases-pagination");
 }
 
-function generateAutoSKU(categoryName = "") {
-    let prefix = "GAR";
-    const cat = categoryName.toLowerCase();
-    if (cat.includes("ချည်") || cat.includes("yarn")) prefix = "YARN";
-    else if (cat.includes("အင်္ကျီ") || cat.includes("shirt")) prefix = "SHRT";
-    else if (cat.includes("ပုဆိုး") || cat.includes("pasho")) prefix = "PASHO";
-    else if (cat.includes("လုံချည်") || cat.includes("lon")) prefix = "LON";
-    else if (cat.includes("ပိုး")) prefix = "SILK";
-
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    return `${prefix}-${rand}`;
-}
-
 function openPurchaseModal(pur = null) {
     if (state.isAllBranches()) {
-        ui.toast.warning("ဆိုင်ခွဲအားလုံး (ALL View) မှ အဝယ်စာရင်း သွင်း၍/ပြင်ဆင်၍ မရပါ။ ဆိုင်ခွဲတစ်ခုကို အရင်ရွေးချယ်ပါ။");
+        ui.toast.warning("ဆိုင်ခွဲအားလုံး (ALL View) မှ အဝယ်စာရင်း သွင်း၍/ပြင်ဆင်၍ မရပါ။ ဆိုင်ခွဲ သို့မဟုတ် ဂိုဒေါင် တစ်ခုကို အရင်ရွေးချယ်ပါ။");
         return;
     }
 
@@ -600,6 +610,7 @@ function openPurchaseModal(pur = null) {
                 product_id: p.product_id,
                 item_name: p.item_name,
                 sku: p.sku,
+                barcode: p.barcode,
                 category: p.category,
                 pattern: p.pattern || "",
                 color: p.color || "",
@@ -738,7 +749,8 @@ function addOrderItem(prod, isNew = false) {
             is_new: isNew,
             product_id: isNew ? null : prod.id,
             item_name: prod.item_name,
-            sku: prod.sku,
+            sku: prod.sku || null,
+            barcode: prod.barcode || null,
             category: prod.category,
             pattern: prod.pattern || "",
             color: prod.color || "",
@@ -784,12 +796,14 @@ function renderOrderItemsTable() {
         tr.className = "pur-row-item hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap border-b border-slate-100 dark:border-slate-800/80";
         tr.dataset.idx = index;
 
+        const codeBadge = item.sku || item.barcode || (item.is_new ? "Auto (Code-128)" : "-");
+
         tr.innerHTML = `
             <td class="py-1 px-2.5 text-center text-slate-400 font-mono text-xs">${index + 1}</td>
             <td class="py-1 px-3">
                 <div class="font-extrabold text-slate-900 dark:text-white text-xs truncate max-w-[220px]" title="${ui.escapeHtml(item.item_name)}">${ui.escapeHtml(item.item_name)}</div>
                 <div class="text-[10px] text-slate-400 font-mono truncate max-w-[220px]">
-                    ${ui.escapeHtml(item.sku || "-")} • <span class="text-emerald-500 font-bold">${ui.escapeHtml(item.category || "-")}</span> ${item.color ? `• ${ui.escapeHtml(item.color)}` : ""} (${ui.escapeHtml(item.size || "ထည်")})
+                    ${ui.escapeHtml(codeBadge)} • <span class="text-emerald-500 font-bold">${ui.escapeHtml(item.category || "-")}</span> ${item.color ? `• ${ui.escapeHtml(item.color)}` : ""} (${ui.escapeHtml(item.size || "ထည်")})
                 </div>
             </td>
             <td class="py-1 px-2 text-center">
@@ -1029,13 +1043,15 @@ function openNewProductModal(prefillName = "", prefillCat = "") {
     const catInput = document.getElementById("sub-cat");
     const nameInput = document.getElementById("sub-name");
     const skuInput = document.getElementById("sub-sku");
+    const barcodeInput = document.getElementById("sub-barcode");
 
     const catVal = typeof prefillCat === "string" ? prefillCat : "";
     const nameVal = typeof prefillName === "string" ? prefillName : "";
 
     if (catInput) catInput.value = catVal;
     if (nameInput) nameInput.value = nameVal;
-    if (skuInput) skuInput.value = generateAutoSKU(catVal || "အထည်");
+    if (skuInput) skuInput.value = "";
+    if (barcodeInput) barcodeInput.value = "";
 
     modal?.classList.remove("hidden");
     setTimeout(() => nameInput?.focus(), 50);
@@ -1047,7 +1063,8 @@ function submitNewProductSubModal(e) {
 
     const cat = document.getElementById("sub-cat")?.value.trim();
     const name = document.getElementById("sub-name")?.value.trim();
-    const sku = document.getElementById("sub-sku")?.value.trim() || generateAutoSKU(cat);
+    const sku = cleanOptionalCode(document.getElementById("sub-sku")?.value);
+    const barcode = cleanOptionalCode(document.getElementById("sub-barcode")?.value);
     const size = document.getElementById("sub-size")?.value || "ထည်";
     const pattern = document.getElementById("sub-pattern")?.value.trim() || "";
     const color = document.getElementById("sub-color")?.value.trim() || "";
@@ -1060,6 +1077,7 @@ function submitNewProductSubModal(e) {
         category: cat,
         item_name: name,
         sku,
+        barcode,
         pattern,
         color,
         size,
@@ -1136,7 +1154,8 @@ async function submitPurchase() {
                 new_product: {
                     category: it.category,
                     item_name: it.item_name,
-                    sku: it.sku,
+                    sku: cleanOptionalCode(it.sku),
+                    barcode: cleanOptionalCode(it.barcode),
                     pattern: it.pattern || null,
                     color: it.color || null,
                     size: it.size || "ထည်",

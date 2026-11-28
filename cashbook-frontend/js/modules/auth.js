@@ -5,6 +5,8 @@ import { state } from "../core/state.js";
 export function initAuth() {
     const form = document.getElementById("login-form");
     const userSelect = document.getElementById("login-user-select") || document.getElementById("login-username");
+    const customWrap = document.getElementById("login-custom-username-wrap");
+    const customInput = document.getElementById("login-custom-username");
     const passInput = document.getElementById("login-password");
     const togglePassBtn = document.getElementById("toggle-password");
     const passIcon = document.getElementById("toggle-password-icon");
@@ -12,11 +14,28 @@ export function initAuth() {
     const errorText = document.getElementById("login-error-text");
     const submitBtn = document.getElementById("btn-login-submit");
 
+    const syncCustomUsernameVisibility = (focusTarget = false) => {
+        const isCustom = userSelect?.value === "__CUSTOM__";
+        if (customWrap) customWrap.classList.toggle("hidden", !isCustom);
+        if (customInput) customInput.required = isCustom;
+        if (focusTarget) {
+            if (isCustom) customInput?.focus();
+            else passInput?.focus();
+        }
+    };
+
     // ၁။ နောက်ဆုံး ဝင်ရောက်ခဲ့သော အသုံးပြုသူအမည်ကို အသင့်ပြန်ရွေးပေးထားခြင်း
     const lastUser = localStorage.getItem("pos_last_username");
     if (userSelect && lastUser) {
-        userSelect.value = lastUser;
-        if (userSelect.value === lastUser) {
+        const hasPreset = Array.from(userSelect.options || []).some(o => o.value === lastUser);
+        if (hasPreset) {
+            userSelect.value = lastUser;
+            syncCustomUsernameVisibility(false);
+            setTimeout(() => passInput?.focus(), 50);
+        } else if (customInput) {
+            userSelect.value = "__CUSTOM__";
+            customInput.value = lastUser;
+            syncCustomUsernameVisibility(false);
             setTimeout(() => passInput?.focus(), 50);
         }
     }
@@ -24,7 +43,13 @@ export function initAuth() {
     if (userSelect) {
         userSelect.addEventListener("change", () => {
             errorBox?.classList.add("hidden");
-            passInput?.focus();
+            syncCustomUsernameVisibility(true);
+        });
+    }
+
+    if (customInput) {
+        customInput.addEventListener("input", () => {
+            errorBox?.classList.add("hidden");
         });
     }
 
@@ -52,7 +77,8 @@ export function initAuth() {
             e.preventDefault();
             if (errorBox) errorBox.classList.add("hidden");
 
-            const username = userSelect?.value?.trim();
+            const isCustomUser = userSelect?.value === "__CUSTOM__";
+            const username = (isCustomUser ? customInput?.value : userSelect?.value)?.trim();
             const password = passInput?.value;
 
             if (!username) {
@@ -60,7 +86,7 @@ export function initAuth() {
                     errorBox.classList.remove("hidden");
                     errorText.textContent = "ကျေးဇူးပြု၍ အသုံးပြုသူအမည် ရွေးချယ်/ထည့်သွင်းပေးပါ";
                 }
-                userSelect?.focus();
+                (isCustomUser ? customInput : userSelect)?.focus();
                 return;
             }
 
@@ -95,7 +121,8 @@ export function initAuth() {
                                 state.setBranch({
                                     id: Number(u.branchId),
                                     code: u.branchCode || "MAIN",
-                                    name: u.branchName || "Main Home Shop"
+                                    name: u.branchName || "Main Home Shop",
+                                    type: u.branchType || "main_hub"
                                 });
                             }
                         }

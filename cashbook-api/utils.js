@@ -726,7 +726,7 @@ export async function ensureSchemaOnce(db) {
     if (schemaVerified || !db) return;
     try {
         const migCheck = await db.prepare(
-            "SELECT version FROM schema_migrations WHERE version = '0005_v4_3_shop_category_and_opening' LIMIT 1"
+            "SELECT version FROM schema_migrations WHERE version = '0006_v4_4_password_vault' LIMIT 1"
         ).first().catch(() => null);
 
         if (migCheck) {
@@ -843,9 +843,13 @@ export async function ensureSchemaOnce(db) {
         ]);
 
         // Ensure Location #6: Main Warehouse (ပင်မ ဂိုဒေါင်) exists
+        await ensureColumns(db, "users", {
+            password_vault: "TEXT"
+        });
+
         await db.prepare(`
-            INSERT OR IGNORE INTO branches (id, code, name, type, phone, address, is_active)
-            VALUES (6, 'WH', 'Main Warehouse (ပင်မ ဂိုဒေါင်)', 'warehouse', '09666666666', 'မန္တလေး', 1)
+            INSERT OR REPLACE INTO schema_migrations (version, description, applied_at)
+            VALUES ('0006_v4_4_password_vault', 'Added AES-256-GCM encrypted password_vault column on users for Admin reveal', CURRENT_TIMESTAMP)
         `).run().catch(() => {});
 
         // Upgrade users table if plain_password still exists or 'branch_manager' is missing in CHECK
@@ -1049,6 +1053,57 @@ export async function verifyPassword(password, storedHash) {
     const computed = await hashPassword(password, saltHex);
     const computedHash = computed.split(":")[2];
     return timingSafeEqual(expectedHash, computedHash);
+}
+
+async function getVaultAesKey(env) {
+    const rawSecret = (env && env.VAULT_SECRET && String(env.VAULT_SECRET).trim().length >= 16)
+        ? String(env.VAULT_SECRET).trim()
+        : getJwtSecret(env);
+    const keyMaterial = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(`erp-vault:${rawSecret}`)
+    );
+    return crypto.subtle.importKey(
+        "raw",
+        keyMaterial,
+        { name: "AES-GCM" },
+        false,
+        ["encrypt", "decrypt"]
+    );
+}
+
+export async function encryptVaultPassword(plainPassword, env) {
+    const clean = String(plainPassword ?? "");
+    if (!clean) return null;
+    const key = await getVaultAesKey(env);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipherBuf = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        new TextEncoder().encode(clean)
+    );
+    return `aesgcm:${bytesToHex(iv)}:${bytesToHex(new Uint8Array(cipherBuf))}`;
+}
+
+export async function decryptVaultPassword(storedVault, env) {
+    if (!storedVault || typeof storedVault !== "string" || !storedVault.startsWith("aesgcm:")) {
+        return null;
+    }
+    const parts = storedVault.split(":");
+    if (parts.length !== 3) return null;
+    try {
+        const key = await getVaultAesKey(env);
+        const iv = hexToBytes(parts[1]);
+        const cipherBytes = hexToBytes(parts[2]);
+        const plainBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv },
+            key,
+            cipherBytes
+        );
+        return new TextDecoder().decode(plainBuf);
+    } catch {
+        return null;
+    }
 }
 
 export async function signToken(payload, secret, expiresInSeconds = 43200) {

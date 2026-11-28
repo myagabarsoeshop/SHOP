@@ -293,7 +293,7 @@ function openMasterModal(prod = null) {
         safeSetValue("master-prod-name", prod.item_name || "");
         safeSetValue("master-prod-pattern", prod.pattern || "");
         safeSetValue("master-prod-color", prod.color || "");
-        safeSetValue("master-prod-size", prod.size || "ထည်");
+        safeSetValue("master-prod-size", prod.size || (prod.shop_category === "yarn" ? "ပေါင်" : "ထည်"));
         safeSetValue("master-prod-cost", prod.cost_price || 0);
         safeSetValue("master-prod-retail", prod.retail_price || 0);
         safeSetValue("master-prod-wholesale", prod.wholesale_price || 0);

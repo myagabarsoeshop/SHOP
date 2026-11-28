@@ -21,6 +21,8 @@ import {
     getJwtSecret,
     hashPassword,
     verifyPassword,
+    encryptVaultPassword,
+    decryptVaultPassword,
     signToken,
     getAuthUser,
     invalidateUserTokenCache,
@@ -155,12 +157,14 @@ export default {
                     return errorResponse("မူလ စကားဝှက် မှားယွင်းနေပါသည်", 400);
                 }
 
-                const secureHash = await hashPassword(String(newPassword).trim());
+                const cleanNewPwd = String(newPassword).trim();
+                const secureHash = await hashPassword(cleanNewPwd);
+                const vaultEnc = await encryptVaultPassword(cleanNewPwd, env);
                 await env.DB.prepare(`
                     UPDATE users 
-                    SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1 
+                    SET password_hash = ?, password_vault = ?, token_version = COALESCE(token_version, 1) + 1 
                     WHERE id = ?
-                `).bind(secureHash, currentUserId).run();
+                `).bind(secureHash, vaultEnc, currentUserId).run();
 
                 invalidateUserTokenCache(currentUserId);
 
@@ -182,6 +186,7 @@ export default {
 
                 const { results } = await env.DB.prepare(`
                     SELECT u.id, u.username, u.full_name, u.phone, u.role, u.branch_id, u.is_active,
+                           CASE WHEN u.password_vault IS NOT NULL AND u.password_vault != '' THEN 1 ELSE 0 END AS has_vault,
                            b.name AS branch_name, b.code AS branch_code, b.type AS branch_type
                     FROM users u
                     LEFT JOIN branches b ON u.branch_id = b.id
@@ -220,10 +225,11 @@ export default {
                 }
 
                 const secureHash = await hashPassword(password);
+                const vaultEnc = await encryptVaultPassword(password, env);
                 const res = await env.DB.prepare(`
-                    INSERT INTO users (branch_id, username, password_hash, token_version, full_name, phone, role, is_active)
-                    VALUES (?, ?, ?, 1, ?, ?, ?, 1)
-                `).bind(branchId, username, secureHash, fullName, phone, role).run();
+                    INSERT INTO users (branch_id, username, password_hash, password_vault, token_version, full_name, phone, role, is_active)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, 1)
+                `).bind(branchId, username, secureHash, vaultEnc, fullName, phone, role).run();
 
                 await logAudit(env.DB, {
                     branchId: userBranchId,
@@ -298,11 +304,12 @@ export default {
                 }
 
                 const secureHash = await hashPassword(newPassword);
+                const vaultEnc = await encryptVaultPassword(newPassword, env);
                 await env.DB.prepare(`
                     UPDATE users 
-                    SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1 
+                    SET password_hash = ?, password_vault = ?, token_version = COALESCE(token_version, 1) + 1 
                     WHERE id = ?
-                `).bind(secureHash, targetUserId).run();
+                `).bind(secureHash, vaultEnc, targetUserId).run();
 
                 invalidateUserTokenCache(targetUserId);
 
@@ -317,6 +324,52 @@ export default {
 
                 return jsonResponse({
                     message: `${targetUser.full_name || targetUser.username} အတွက် စကားဝှက်အသစ် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ`
+                });
+            }
+
+            if (path === "/api/system/reveal-password" && method === "POST") {
+                requirePermission(auth, "user.manage", "စကားဝှက် ကြည့်ရှုခွင့်ကို Admin သာ ခွင့်ပြုပါသည်");
+
+                const body = await request.json().catch(() => ({}));
+                const targetUserId = Number(body.user_id || body.userId);
+                if (!targetUserId) {
+                    return errorResponse("အသုံးပြုသူ ရွေးချယ်ပေးပါ", 400);
+                }
+
+                const targetUser = await env.DB.prepare(
+                    "SELECT id, username, full_name, password_vault FROM users WHERE id = ? AND is_active = 1"
+                ).bind(targetUserId).first();
+
+                if (!targetUser) {
+                    return errorResponse("အသုံးပြုသူ ရှာမတွေ့ပါ", 404);
+                }
+
+                if (!targetUser.password_vault) {
+                    return errorResponse(
+                        "ဤအကောင့်အတွက် Vault စကားဝှက် မသိမ်းရသေးပါ (စကားဝှက်တစ်ကြိမ် Reset လုပ်ပေးလိုက်ပါက နောက်ပိုင်း 👁️ ဖြင့် ပြန်ကြည့်နိုင်ပါမည်)",
+                        404
+                    );
+                }
+
+                const plainPassword = await decryptVaultPassword(targetUser.password_vault, env);
+                if (!plainPassword) {
+                    return errorResponse("စကားဝှက် ပြန်ဖော်ရာတွင် မအောင်မြင်ပါ (Reset အသစ်ပြန်လုပ်ပေးပါ)", 500);
+                }
+
+                await logAudit(env.DB, {
+                    branchId: userBranchId,
+                    userId: currentUserId,
+                    action: "ADMIN_REVEAL_PASSWORD",
+                    tableName: "users",
+                    recordId: targetUserId,
+                    details: `Admin viewed vault password for user ${targetUser.username}`
+                });
+
+                return jsonResponse({
+                    user_id: targetUser.id,
+                    username: targetUser.username,
+                    full_name: targetUser.full_name,
+                    password: plainPassword
                 });
             }
 

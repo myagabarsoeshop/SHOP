@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/system_setting.js
-// SYSTEM SETTINGS, USER RBAC MANAGEMENT, RECONCILIATION & D1 BACKUP MODULE
-// Version: 4.1.1 (Adds Create User UI & Detailed Reconciliation Mismatch Display)
+// SYSTEM SETTINGS, USER RBAC MANAGEMENT, WAREHOUSE ASSIGNMENT & RECONCILIATION
+// Version: 4.2.0 (6-Location Support incl. Main Warehouse #6 & Clear Role Labels)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -12,29 +12,45 @@ import { setKPI } from "../app.js";
 let allSystemUsers = [];
 let branchesList = [];
 
+function isWarehouseLoc(loc) {
+    return String(loc?.type || loc?.branch_type || "").toLowerCase() === "warehouse" ||
+        String(loc?.code || loc?.branch_code || "").toUpperCase() === "WH";
+}
+
+function formatLocationLabel(loc) {
+    const icon = isWarehouseLoc(loc) ? "🏭 " : "";
+    const name = loc?.name || loc?.branch_name || "Main";
+    const code = loc?.code || loc?.branch_code || "";
+    return code ? `${icon}${name} (${code})` : `${icon}${name}`;
+}
+
 export async function initSystemSetting() {
     setupYearDropdown();
     bindEvents();
-    updateSystemKPIs();
     fetchQuotaMetrics(false);
 
-    // Spec 3.2: Only 'admin' role can manage users & reset passwords
     const adminUserBox = document.getElementById("admin-users-password-section");
     if (adminUserBox) {
         if (state.can("user.manage")) {
             adminUserBox.classList.remove("hidden");
             await loadBranchesForAdmin();
+            updateSystemKPIs();
             await loadSystemUsersForAdmin();
             injectAdminRoleAndReconcileControls(adminUserBox);
         } else {
             adminUserBox.classList.add("hidden");
+            updateSystemKPIs();
         }
+    } else {
+        updateSystemKPIs();
     }
 }
 
 function updateSystemKPIs() {
-    const branchCount = Array.isArray(state.branches) && state.branches.length > 0 ? state.branches.length : 5;
-    setKPI(1, "Active Branches", branchCount, "fa-store", "emerald");
+    const branchCount = branchesList.length > 0
+        ? branchesList.length
+        : (Array.isArray(state.branches) && state.branches.length > 0 ? state.branches.length : 6);
+    setKPI(1, "Active Locations", branchCount, "fa-store", "emerald");
     setKPI(2, "D1 Read Limit", 5000000, "fa-database", "blue");
     setKPI(3, "D1 Write Limit", 100000, "fa-bolt", "purple");
     setKPI(4, "DB Limit (MB)", 500, "fa-hard-drive", "amber");
@@ -76,30 +92,30 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
     panel.className = "mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4";
 
     const branchOptionsHtml = branchesList.map(b =>
-        `<option value="${ui.escapeHtml(b.id)}">${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code)})</option>`
+        `<option value="${ui.escapeHtml(b.id)}">${ui.escapeHtml(formatLocationLabel(b))}</option>`
     ).join("");
 
     panel.innerHTML = `
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <!-- 1. Change Selected User Role & Branch -->
+            <!-- 1. Change Selected User Role & Location -->
             <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-3">
                 <div class="space-y-3">
                     <div class="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                         <i class="fa-solid fa-user-shield text-blue-500"></i>
-                        <span>ရွေးချယ်ထားသော ဝန်ထမ်း Role/ဆိုင်ခွဲ ပြောင်းရန်</span>
+                        <span>ရွေးချယ်ထားသော ဝန်ထမ်း Role/ဆိုင်/ဂိုဒေါင် ပြောင်းရန်</span>
                     </div>
                     <div class="space-y-2.5">
                         <div>
                             <label class="block text-[11px] font-bold text-slate-500 mb-1">Role (ခွင့်ပြုချက်အုပ်စု)</label>
                             <select id="admin-edit-user-role" class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
-                                <option value="branch_manager">branch_manager (ဆိုင်ခွဲတာဝန်ခံ)</option>
-                                <option value="cashier">cashier (အရောင်းကောင်တာ)</option>
+                                <option value="branch_manager">branch_manager (ဆိုင်ခွဲ/ဂိုဒေါင် တာဝန်ခံ)</option>
+                                <option value="cashier">cashier (အရောင်းကောင်တာ / စတော့သွင်း)</option>
                                 <option value="finance">finance (ငွေစာရင်း/Approve)</option>
                                 <option value="admin">admin (စနစ်ပိုင်ရှင်)</option>
                             </select>
                         </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-slate-500 mb-1">သတ်မှတ်ဆိုင်ခွဲ (Branch)</label>
+                            <label class="block text-[11px] font-bold text-slate-500 mb-1">သတ်မှတ်ဆိုင်ခွဲ / ဂိုဒေါင် (Location)</label>
                             <select id="admin-edit-user-branch" class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
                                 ${branchOptionsHtml}
                             </select>
@@ -107,7 +123,7 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                     </div>
                 </div>
                 <button type="button" id="btn-save-user-role-branch" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl shadow-xs cursor-pointer transition">
-                    <i class="fa-solid fa-floppy-disk mr-1"></i>Role နှင့် ဆိုင်ခွဲ ပြောင်းလဲသိမ်းဆည်းမည်
+                    <i class="fa-solid fa-floppy-disk mr-1"></i>Role နှင့် နေရာ ပြောင်းလဲသိမ်းဆည်းမည်
                 </button>
             </div>
 
@@ -126,8 +142,8 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                         <select id="new-user-role" class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
-                            <option value="cashier">cashier</option>
-                            <option value="branch_manager">branch_manager</option>
+                            <option value="cashier">cashier (ကောင်တာ/စတော့)</option>
+                            <option value="branch_manager">branch_manager (ဆိုင်/ဂိုဒေါင်)</option>
                             <option value="finance">finance</option>
                             <option value="admin">admin</option>
                         </select>
@@ -143,7 +159,7 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                 </button>
             </form>
 
-            <!-- 3. Stock Ledger Reconciliation Check (Spec 2.3) -->
+            <!-- 3. Stock Ledger Reconciliation Check -->
             <div class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-3">
                 <div>
                     <div class="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-2">
@@ -151,7 +167,7 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                         <span>Stock Ledger Reconciliation</span>
                     </div>
                     <p class="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                        <code>SUM(stock_movements.quantity)</code> နှင့် <code>branch_inventory.quantity</code> ကွဲလွဲမှု ရှိ/မရှိ စစ်ဆေးပါသည်။
+                        <code>SUM(stock_movements.quantity)</code> နှင့် <code>branch_inventory.quantity</code> ကွဲလွဲမှု ရှိ/မရှိ စစ်ဆေးပါ (ဆိုင်ခွဲ ၅ ဆိုင် + ပင်မဂိုဒေါင်)။
                     </p>
                     <div id="reconcile-result-box" class="mt-2.5 text-xs font-bold text-slate-500 max-h-28 overflow-y-auto"></div>
                 </div>
@@ -216,7 +232,7 @@ async function submitUpdateUserRoleAndBranch() {
             role,
             branch_id: branchId
         });
-        ui.toast.success(res?.data?.message || "ဝန်ထမ်း Role နှင့် ဆိုင်ခွဲ ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ");
+        ui.toast.success(res?.data?.message || "ဝန်ထမ်း Role နှင့် ဆိုင်ခွဲ/ဂိုဒေါင် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ");
         await loadSystemUsersForAdmin();
         if (userSelect) {
             userSelect.value = String(userId);
@@ -244,7 +260,7 @@ async function runStockReconciliationCheck() {
                 resBox.className = "mt-2.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400";
                 resBox.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i>အားလုံး ၁၀၀% ကိုက်ညီပါသည် (ကွဲလွဲမှု 0 ခု)`;
             }
-            ui.toast.success("Stock Movement Ledger နှင့် ဆိုင်ခွဲလက်ကျန် အားလုံး ကိုက်ညီပါသည်");
+            ui.toast.success("Stock Movement Ledger နှင့် ဆိုင်ခွဲ/ဂိုဒေါင် လက်ကျန်အားလုံး ကိုက်ညီပါသည်");
         } else {
             if (resBox) {
                 resBox.className = "mt-2.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 space-y-1 max-h-32 overflow-y-auto";
@@ -252,7 +268,7 @@ async function runStockReconciliationCheck() {
                     <div class="font-black"><i class="fa-solid fa-triangle-exclamation mr-1"></i>ကွဲလွဲမှု (${count}) ခု တွေ့ရှိရပါသည်:</div>
                     ${list.slice(0, 10).map(d => `
                         <div class="p-1.5 rounded bg-rose-500/10 border border-rose-500/20">
-                            ${ui.escapeHtml(d.branch_name)} • ${ui.escapeHtml(d.item_name)}: Cached=${d.cached_quantity}, Ledger=${d.ledger_quantity}
+                            ${ui.escapeHtml(d.branch_name)} • ${ui.escapeHtml(d.item_name)}: Cached=${Number(d.cached_quantity || 0)}, Ledger=${Number(d.ledger_quantity || 0)}
                         </div>
                     `).join("")}
                 `;
@@ -316,7 +332,10 @@ function bindEvents() {
                 if (usernameField) usernameField.value = userObj.username || "-";
                 if (roleBranchField) {
                     const roleLabel = String(userObj.role || "cashier").toUpperCase();
-                    const branchLabel = userObj.branch_name || (userObj.role === "admin" || userObj.role === "finance" ? "All Branches" : "Main Shop");
+                    const whIcon = isWarehouseLoc(userObj) ? "🏭 " : "";
+                    const branchLabel = userObj.branch_name
+                        ? `${whIcon}${userObj.branch_name}`
+                        : (userObj.role === "admin" || userObj.role === "finance" ? "All Locations" : "Main Shop");
                     roleBranchField.value = `${roleLabel} • ${branchLabel}`;
                 }
                 if (roleEditSelect) roleEditSelect.value = userObj.role || "cashier";
@@ -345,7 +364,10 @@ async function loadSystemUsersForAdmin() {
         allSystemUsers.forEach(u => {
             const opt = document.createElement("option");
             opt.value = u.id;
-            const branchLabel = u.branch_name || (u.role === "admin" || u.role === "finance" ? "Global" : "Main");
+            const whIcon = isWarehouseLoc(u) ? "🏭 " : "";
+            const branchLabel = u.branch_name
+                ? `${whIcon}${u.branch_name}`
+                : (u.role === "admin" || u.role === "finance" ? "Global" : "Main");
             opt.textContent = `${u.full_name || u.username} (${u.role}) - [${branchLabel}]`;
             select.appendChild(opt);
         });

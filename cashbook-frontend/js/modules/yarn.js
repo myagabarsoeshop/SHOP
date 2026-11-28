@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/modules/yarn.js 
-// YARN INVENTORY & WEAVER ISSUE/RETURN MODULE
-// Version: 4.1.0 (Spec 9.13 Single /yarns Endpoint, Spec 5.4/6.1 & RBAC)
+// FILE: cashbook-frontend/js/modules/yarn.js
+// YARN INVENTORY, WAREHOUSE/BRANCH BALANCES & WEAVER ISSUE/RETURN MODULE
+// Version: 4.2.0 (Auto YN-0001 Code-128, Barcode Print, Issue/Return History & Opening)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -13,6 +13,7 @@ import { PaginationController } from "../core/pagination.js";
 let yarnList = [];
 let yarnIssuesList = [];
 let currentFilteredYarns = [];
+let activeYarnTab = "balances"; // 'balances' | 'issues'
 
 const pagination = new PaginationController({
     pageSize: 15,
@@ -29,6 +30,11 @@ function parseAnyNumber(val, isInteger = false) {
     const num = parseFloat(cleanStr);
     if (isNaN(num)) return 0;
     return isInteger ? Math.round(num) : Math.round(num * 1000) / 1000;
+}
+
+function cleanOptionalCode(val) {
+    const s = String(val ?? "").trim();
+    return (!s || s === "-") ? null : s;
 }
 
 function parseCsvLine(line) {
@@ -65,61 +71,42 @@ function getYarnUnit(item) {
 }
 
 export async function initYarn() {
-    ensureYarnStockFieldsAndButtons();
+    activeYarnTab = "balances";
     bindEvents();
     await loadYarnInventory();
 }
 
-/**
- * Spec 5.6 & 6.1: Yarn Master Modal တွင် Stock Input ကို View-Only အဖြစ်သာ ထားရှိခြင်း
- */
-function ensureYarnStockFieldsAndButtons() {
-    const editForm = document.getElementById("yarn-edit-form");
-    if (editForm && !document.getElementById("edit-yarn-stock")) {
-        const submitContainer = editForm.querySelector("button[type='submit']")?.parentElement;
-        if (submitContainer) {
-            const stockRow = document.createElement("div");
-            stockRow.className = "space-y-3";
-            stockRow.innerHTML = `
-                <div class="grid grid-cols-2 gap-3 pt-1">
-                    <div>
-                        <label id="lbl-edit-yarn-stock" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
-                            လက်ရှိ ချည်လက်ကျန် (View-Only)
-                        </label>
-                        <input type="number" id="edit-yarn-stock" readonly disabled value="0"
-                            class="w-full text-base font-mono font-black bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-500 cursor-not-allowed opacity-60">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                            စတော့နည်း သတိပေးချက် (Alert Qty)
-                        </label>
-                        <input type="number" id="edit-yarn-alert-qty" min="0" step="any" value="10" placeholder="10"
-                            class="w-full text-base font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    </div>
-                </div>
-                <div class="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 rounded-xl">
-                    <p id="edit-yarn-stock-hint" class="text-[11px] text-amber-800 dark:text-amber-300 font-bold leading-relaxed">
-                        <i class="fa-solid fa-lock mr-1"></i> ချည်လက်ကျန်အရေအတွက်ကို ဤဖောင်မှ တိုက်ရိုက်ပြင်ဆင်၍ မရပါ။ ကနဦးစတော့ (Opening Stock)၊ အဝယ်စာရင်း သို့မဟုတ် Stock Adjustment စနစ်ကို အသုံးပြုပါ။
-                    </p>
-                </div>
-            `;
-            editForm.insertBefore(stockRow, submitContainer);
-        }
-    }
+function switchYarnTab(tabName) {
+    activeYarnTab = tabName;
+    const tabBalances = document.getElementById("yarn-tab-balances");
+    const tabIssues = document.getElementById("yarn-tab-issues");
+    const toolbar = document.getElementById("yarn-balances-toolbar");
+    const balancesWrap = document.getElementById("yarn-balances-table-wrap");
+    const paginationEl = document.getElementById("yarn-pagination");
+    const issuesPanel = document.getElementById("yarn-issues-panel");
 
-    const addNewBtn = document.getElementById("btn-open-issue-modal");
-    if (addNewBtn && !document.getElementById("btn-toolbar-issue-yarn")) {
-        const issueBtn = document.createElement("button");
-        issueBtn.type = "button";
-        issueBtn.id = "btn-toolbar-issue-yarn";
-        issueBtn.title = "ရက်ကန်းသို့ ချည်ထုတ်ပေးမည်";
-        issueBtn.className = "px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs rounded-xl shadow-md shadow-amber-500/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95";
-        issueBtn.innerHTML = `<i class="fa-solid fa-hand-holding-hand text-xs"></i><span>ချည်ထုတ်ပေးမည်</span>`;
-        addNewBtn.parentElement?.insertBefore(issueBtn, addNewBtn);
+    if (tabName === "balances") {
+        if (tabBalances) tabBalances.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
+        if (tabIssues) tabIssues.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
+        toolbar?.classList.remove("hidden");
+        balancesWrap?.classList.remove("hidden");
+        paginationEl?.classList.remove("hidden");
+        issuesPanel?.classList.add("hidden");
+    } else {
+        if (tabIssues) tabIssues.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
+        if (tabBalances) tabBalances.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
+        toolbar?.classList.add("hidden");
+        balancesWrap?.classList.add("hidden");
+        paginationEl?.classList.add("hidden");
+        issuesPanel?.classList.remove("hidden");
+        renderIssuesHistoryTable();
     }
 }
 
 function bindEvents() {
+    document.getElementById("yarn-tab-balances")?.addEventListener("click", () => switchYarnTab("balances"));
+    document.getElementById("yarn-tab-issues")?.addEventListener("click", () => switchYarnTab("issues"));
+
     document.getElementById("yarn-search")?.addEventListener("input", filterAndRender);
     document.getElementById("yarn-category-filter")?.addEventListener("change", filterAndRender);
 
@@ -132,19 +119,23 @@ function bindEvents() {
     if (state.canManageCatalog()) {
         importBtn?.classList.remove("hidden");
         importBtn?.addEventListener("click", triggerImport);
-
+        addNewBtn?.classList.remove("hidden");
         addNewBtn?.addEventListener("click", () => openEditYarnModal(null));
     } else {
         importBtn?.classList.add("hidden");
-        addNewBtn?.addEventListener("click", () => openIssueModal());
+        addNewBtn?.classList.add("hidden");
+    }
+
+    if (state.can("yarn.issue")) {
+        toolbarIssueBtn?.classList.remove("hidden");
+        toolbarIssueBtn?.addEventListener("click", () => openIssueModal());
+    } else {
         toolbarIssueBtn?.classList.add("hidden");
     }
 
-    toolbarIssueBtn?.addEventListener("click", () => openIssueModal());
-
-    if (state.isAllBranches()) {
-        toolbarIssueBtn?.classList.add("opacity-50", "cursor-not-allowed");
-        if (toolbarIssueBtn) toolbarIssueBtn.disabled = true;
+    if (state.isAllBranches() && toolbarIssueBtn) {
+        toolbarIssueBtn.classList.add("opacity-50", "cursor-not-allowed");
+        toolbarIssueBtn.disabled = true;
     }
 
     const refreshBtn = document.getElementById("btn-refresh-yarn");
@@ -167,6 +158,9 @@ function bindEvents() {
         updateIssueStockHint(Number(e.target.value));
         document.getElementById("issue-weaver-name")?.focus();
     });
+    document.getElementById("issue-type")?.addEventListener("change", () => {
+        updateIssueStockHint(Number(document.getElementById("issue-yarn-id")?.value || 0));
+    });
 
     document.getElementById("btn-close-yarn-edit-modal")?.addEventListener("click", () => {
         document.getElementById("yarn-edit-modal")?.classList.add("hidden");
@@ -174,9 +168,6 @@ function bindEvents() {
     document.getElementById("yarn-edit-form")?.addEventListener("submit", submitEditYarn);
 }
 
-/**
- * Spec 9.13: Single endpoint `/api/yarns` only (no `/products` fallback)
- */
 async function loadYarnInventory() {
     const tbody = document.getElementById("yarn-table-body");
     const branchId = state.getBranchId();
@@ -199,15 +190,56 @@ async function loadYarnInventory() {
             };
         });
 
+        const badgeEl = document.getElementById("yarn-history-count-badge");
+        if (badgeEl) {
+            badgeEl.textContent = `ထုတ်/ပြန်အပ် မှတ်တမ်း: ${yarnIssuesList.length} ကြိမ်`;
+        }
+
         currentFilteredYarns = [...yarnList];
         populateCategoryFilter();
         updateYarnKPIs();
         filterAndRender();
+        if (activeYarnTab === "issues") {
+            renderIssuesHistoryTable();
+        }
     } catch (err) {
         if (tbody) {
             tbody.innerHTML = `<tr><td colspan="13" class="p-12 text-center text-rose-500 font-bold text-xs">စာရင်း ရယူ၍မရပါ (${ui.escapeHtml(err.message)})</td></tr>`;
         }
     }
+}
+
+function renderIssuesHistoryTable() {
+    const tbody = document.getElementById("yarn-issues-table-body");
+    if (!tbody) return;
+
+    if (yarnIssuesList.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-12 text-center text-slate-400 text-xs font-bold">ရက်ကန်းချည်ထုတ် / ပြန်အပ် မှတ်တမ်း မရှိသေးပါ</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = yarnIssuesList.map(row => {
+        const isReturn = String(row.issue_type || "ISSUE").toUpperCase() === "RETURN";
+        const typeBadge = isReturn
+            ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-extrabold text-[11px]">ပြန်အပ် (IN)</span>`
+            : `<span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-extrabold text-[11px]">ထုတ်ပေး (OUT)</span>`;
+        const unit = row.unit && row.unit !== "ထည်" ? row.unit : "ပေါင်";
+
+        return `
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap">
+                <td class="py-2 px-4 font-mono text-xs font-bold text-blue-600 dark:text-blue-400">${ui.escapeHtml(row.reference_no || `#${row.id}`)}</td>
+                <td class="py-2 px-4 font-mono text-xs text-slate-500">${ui.escapeHtml(row.issue_date || "-")}</td>
+                <td class="py-2 px-4 text-center">${typeBadge}</td>
+                <td class="py-2 px-4 text-xs font-extrabold text-slate-900 dark:text-white">${ui.escapeHtml(row.weaver_name || "-")}</td>
+                <td class="py-2 px-4 text-xs font-bold text-emerald-600 dark:text-emerald-400">${ui.escapeHtml(row.yarn_name || "-")}</td>
+                <td class="py-2 px-4 text-xs text-slate-500">${ui.escapeHtml(row.yarn_color || "-")}</td>
+                <td class="py-2 px-4 text-right font-mono text-sm font-black ${isReturn ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}">
+                    ${isReturn ? "+" : "-"}${Number(row.quantity || 0).toLocaleString()} <span class="text-[10px] font-normal text-slate-400">${ui.escapeHtml(unit)}</span>
+                </td>
+                <td class="py-2 px-4 text-xs text-slate-500">${ui.escapeHtml(row.notes || "-")}</td>
+            </tr>
+        `;
+    }).join("");
 }
 
 function populateCategoryFilter() {
@@ -287,9 +319,17 @@ function renderTable() {
         const safeId = ui.escapeHtml(item.id);
 
         const btns = [];
+        if (item.barcode || item.sku) {
+            btns.push(`
+                <button type="button" data-id="${safeId}" title="Code-128 Barcode စတစ်ကာ Print ထုတ်မည်" 
+                    class="btn-barcode-yarn w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-700 text-slate-700 hover:text-white dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    <i class="fa-solid fa-barcode text-xs"></i>
+                </button>
+            `);
+        }
         if (canIssueYarn) {
             btns.push(`
-                <button type="button" data-id="${safeId}" title="ရက်ကန်းသို့ ချည်ထုတ်ပေးမည်" 
+                <button type="button" data-id="${safeId}" title="ရက်ကန်းသို့ ချည်ထုတ်ပေး / ပြန်အပ် စာရင်းသွင်းမည်" 
                     class="btn-issue-row w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-amber-500 text-amber-600 hover:text-white dark:text-amber-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
                     <i class="fa-solid fa-hand-holding-hand text-xs"></i>
                 </button>
@@ -309,7 +349,7 @@ function renderTable() {
         }
 
         const actionButtons = btns.length > 0
-            ? `<div class="flex items-center justify-center gap-1.5">${btns.join("")}</div>`
+            ? `<div class="flex items-center justify-center gap-1">${btns.join("")}</div>`
             : `<span class="text-[10px] text-slate-400 font-bold">Read-Only</span>`;
 
         const statusBadge = isLow
@@ -335,11 +375,18 @@ function renderTable() {
             <td class="py-2 px-3 text-center w-24">
                 ${statusBadge}
             </td>
-            <td class="py-2 px-3 text-center sticky right-0 z-10 w-28">
+            <td class="py-2 px-3 text-center sticky right-0 z-10 w-36">
                 ${actionButtons}
             </td>
         `;
         tbody.appendChild(tr);
+    });
+
+    tbody.querySelectorAll(".btn-barcode-yarn").forEach(btn => {
+        btn.onclick = () => {
+            const item = yarnList.find(y => y.id === Number(btn.dataset.id));
+            if (item) ui.printBarcodeLabel(item);
+        };
     });
 
     tbody.querySelectorAll(".btn-issue-row").forEach(btn => {
@@ -367,12 +414,15 @@ function renderTable() {
 
 function openIssueModal(selectedYarnId = null) {
     if (state.isAllBranches()) {
-        return ui.toast.warning("ရက်ကန်းသို့ ချည်ထုတ်ပေးရန် အပေါ်ဆုံးဘားတွင် သက်ဆိုင်ရာ ဆိုင်ခွဲ/စတိုကို အရင်ရွေးချယ်ပေးပါ။");
+        return ui.toast.warning("ရက်ကန်းသို့ ချည်ထုတ်/ပြန်အပ် မှတ်တမ်းတင်ရန် အပေါ်ဆုံးဘားတွင် ဂိုဒေါင် သို့မဟုတ် ဆိုင်ခွဲတစ်ခုကို အရင်ရွေးချယ်ပေးပါ။");
     }
 
     const modal = document.getElementById("yarn-issue-modal");
     const select = document.getElementById("issue-yarn-id");
     document.getElementById("yarn-issue-form")?.reset();
+
+    const dateInput = document.getElementById("issue-date");
+    if (dateInput) dateInput.value = getLocalTodayDate();
 
     if (!select) return;
     select.innerHTML = `<option value="">-- ချည်အမျိုးအစား ရွေးချယ်ပါ --</option>`;
@@ -399,13 +449,17 @@ function openIssueModal(selectedYarnId = null) {
 function updateIssueStockHint(yarnId) {
     const hint = document.getElementById("issue-stock-hint");
     const qtyInput = document.getElementById("issue-quantity");
+    const issueType = document.getElementById("issue-type")?.value || "ISSUE";
     const item = yarnList.find(y => y.id === yarnId);
 
     if (item && hint) {
         const stock = Number(item.current_stock || 0);
         const unit = getYarnUnit(item);
-        hint.textContent = `လက်ရှိစတိုလက်ကျန်: ${stock.toLocaleString()} ${unit}`;
-        if (qtyInput) qtyInput.max = stock;
+        hint.textContent = `လက်ရှိလက်ကျန်: ${stock.toLocaleString()} ${unit}`;
+        if (qtyInput) {
+            if (issueType === "ISSUE") qtyInput.max = stock;
+            else qtyInput.removeAttribute("max");
+        }
     } else if (hint) {
         hint.textContent = "";
     }
@@ -422,6 +476,8 @@ async function submitYarnIssue(e) {
         return ui.toast.warning(err.message);
     }
 
+    const issueType = document.getElementById("issue-type")?.value === "RETURN" ? "RETURN" : "ISSUE";
+    const issueDate = document.getElementById("issue-date")?.value || getLocalTodayDate();
     const yarnId = parseInt(document.getElementById("issue-yarn-id")?.value, 10);
     const weaverName = document.getElementById("issue-weaver-name")?.value.trim();
     const qty = parseAnyNumber(document.getElementById("issue-quantity")?.value, false);
@@ -432,7 +488,7 @@ async function submitYarnIssue(e) {
     }
 
     const item = yarnList.find(y => y.id === yarnId);
-    if (item && qty > Number(item.current_stock || 0)) {
+    if (issueType === "ISSUE" && item && qty > Number(item.current_stock || 0)) {
         const unit = getYarnUnit(item);
         return ui.toast.warning(`လက်ကျန်ချည်ပမာဏ (${item.current_stock} ${unit}) ထက် ပိုမို၍ ထုတ်ပေး၍မရပါ။`);
     }
@@ -440,16 +496,17 @@ async function submitYarnIssue(e) {
     if (btn) btn.disabled = true;
 
     try {
-        await api.post("/yarns/issue", {
+        const res = await api.post("/yarns/issue", {
             branch_id: branchId,
             yarn_id: yarnId,
             weaver_name: weaverName,
-            issue_type: "ISSUE",
+            issue_type: issueType,
+            issue_date: issueDate,
             quantity: qty,
             notes
         });
         document.getElementById("yarn-issue-modal")?.classList.add("hidden");
-        ui.toast.success("ရက်ကန်းသို့ ချည်ထုတ်ပေးမှု အောင်မြင်စွာ စာရင်းသွင်းပြီးပါပြီ။");
+        ui.toast.success(res.data?.message || "ချည်ထုတ်/ပြန်အပ် စာရင်းသွင်းပြီးပါပြီ။");
         await loadYarnInventory();
     } catch (err) {
         ui.toast.error("လုပ်ဆောင်၍မရပါ: " + err.message);
@@ -463,26 +520,43 @@ function openEditYarnModal(item = null) {
         return ui.toast.error("ချည် Master အချက်အလက် ပြင်ဆင်ခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်။");
     }
 
-    ensureYarnStockFieldsAndButtons();
     document.getElementById("yarn-edit-form")?.reset();
 
+    const titleEl = document.getElementById("yarn-edit-modal-title");
     const stockInput = document.getElementById("edit-yarn-stock");
+    const stockLabel = document.getElementById("lbl-edit-yarn-stock");
+    const stockHint = document.getElementById("edit-yarn-stock-hint");
     const alertInput = document.getElementById("edit-yarn-alert-qty");
 
+    const allowOpeningOnCreate = !item && !state.isAllBranches();
+
     if (stockInput) {
-        stockInput.disabled = true;
-        stockInput.readOnly = true;
+        if (allowOpeningOnCreate) {
+            stockInput.disabled = false;
+            stockInput.readOnly = false;
+            stockInput.classList.remove("opacity-50", "cursor-not-allowed", "bg-slate-100", "dark:bg-slate-900", "text-slate-500");
+            stockInput.classList.add("bg-slate-50", "dark:bg-slate-950", "text-emerald-600", "dark:text-emerald-400");
+        } else {
+            stockInput.disabled = true;
+            stockInput.readOnly = true;
+            stockInput.classList.remove("bg-slate-50", "dark:bg-slate-950", "text-emerald-600", "dark:text-emerald-400");
+            stockInput.classList.add("opacity-50", "cursor-not-allowed", "bg-slate-100", "dark:bg-slate-900", "text-slate-500");
+        }
     }
 
     if (item) {
+        if (titleEl) titleEl.textContent = "ချည် Master အချက်အလက်နှင့် ဈေးနှုန်း ပြင်ဆင်မည်";
+        if (stockLabel) stockLabel.textContent = "လက်ရှိ ချည်လက်ကျန် (View-Only)";
+        if (stockHint) {
+            stockHint.innerHTML = `<i class="fa-solid fa-lock mr-1"></i> ချည်လက်ကျန်အရေအတွက်ကို ဤဖောင်မှ တိုက်ရိုက်ပြင်ဆင်၍ မရပါ။ ကနဦးစတော့ (Opening Stock)၊ အဝယ်စာရင်း သို့မဟုတ် Stock Adjustment စနစ်ကို အသုံးပြုပါ။`;
+        }
+
         const unit = getYarnUnit(item);
         document.getElementById("edit-yarn-id").value = item.id;
         document.getElementById("edit-yarn-sku").value = item.sku || "";
-        const barcodeEl = document.getElementById("edit-yarn-barcode");
-        if (barcodeEl) barcodeEl.value = item.barcode || "";
+        document.getElementById("edit-yarn-barcode").value = item.barcode || "";
         document.getElementById("edit-yarn-name").value = item.item_name || "";
-        const patternEl = document.getElementById("edit-yarn-pattern");
-        if (patternEl) patternEl.value = item.pattern || "";
+        document.getElementById("edit-yarn-pattern").value = item.pattern || "";
         document.getElementById("edit-yarn-color").value = item.color || "";
         document.getElementById("edit-yarn-unit").value = unit;
         document.getElementById("edit-yarn-cost").value = item.cost_price || 0;
@@ -491,6 +565,18 @@ function openEditYarnModal(item = null) {
         if (alertInput) alertInput.value = item.alert_quantity ?? 10;
         if (stockInput) stockInput.value = item.current_stock ?? 0;
     } else {
+        if (titleEl) titleEl.textContent = "ချည် Master အသစ် ဖန်တီးမည်";
+        if (stockLabel) {
+            stockLabel.textContent = allowOpeningOnCreate
+                ? `ကနဦးလက်ကျန် (${state.currentBranch?.name || "Opening Stock"})`
+                : "ကနဦးလက်ကျန် (နေရာရွေးမှ ထည့်နိုင်သည်)";
+        }
+        if (stockHint) {
+            stockHint.innerHTML = allowOpeningOnCreate
+                ? `<i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-500"></i> SKU / Barcode အလွတ်ထားပါက Auto (<b>YN-0001</b> Code-128) ထုတ်ပေးပါမည်။ ကနဦးလက်ကျန် (&gt; 0) ထည့်ပါက <b>${ui.escapeHtml(state.currentBranch?.name || "")}</b> ထဲသို့ တစ်ခါတည်း ထည့်သွင်းပေးပါမည်။`
+                : `<i class="fa-solid fa-info-circle mr-1 text-amber-500"></i> ALL View တွင် ချည် Master အသစ်သာ ဖန်တီးနိုင်ပါသည်။ ကနဦးစတော့ပါ ထည့်လိုပါက အပေါ်ညာဘက်တွင် ဂိုဒေါင် သို့မဟုတ် ဆိုင်ခွဲ တစ်ခုကို ရွေးချယ်ပါ။`;
+        }
+
         document.getElementById("edit-yarn-id").value = "";
         document.getElementById("edit-yarn-unit").value = "ပေါင်";
         document.getElementById("edit-yarn-cost").value = 0;
@@ -514,10 +600,9 @@ async function submitEditYarn(e) {
     const id = document.getElementById("edit-yarn-id")?.value;
     const alertQty = parseAnyNumber(document.getElementById("edit-yarn-alert-qty")?.value, false);
 
-    // Spec 5.4 & 6.1: Never send initialStock or quantity from Yarn Master form
     const payload = {
-        sku: document.getElementById("edit-yarn-sku")?.value.trim() || null,
-        barcode: document.getElementById("edit-yarn-barcode")?.value.trim() || null,
+        sku: cleanOptionalCode(document.getElementById("edit-yarn-sku")?.value),
+        barcode: cleanOptionalCode(document.getElementById("edit-yarn-barcode")?.value),
         category: "ချည်",
         item_name: document.getElementById("edit-yarn-name")?.value.trim(),
         pattern: document.getElementById("edit-yarn-pattern")?.value.trim() || null,
@@ -537,11 +622,18 @@ async function submitEditYarn(e) {
 
     try {
         if (id) {
-            await api.put(`/products/${id}`, payload);
-            ui.toast.success("ချည် Master အချက်အလက် ပြင်ဆင်ပြီးပါပြီ။");
+            const res = await api.put(`/products/${id}`, payload);
+            ui.toast.success(res.data?.message || "ချည် Master အချက်အလက် ပြင်ဆင်ပြီးပါပြီ။");
         } else {
-            await api.post("/products", payload);
-            ui.toast.success("ချည် Master အသစ် သိမ်းဆည်းပြီးပါပြီ။");
+            if (!state.isAllBranches()) {
+                const openingQty = parseAnyNumber(document.getElementById("edit-yarn-stock")?.value, false);
+                if (openingQty > 0) {
+                    payload.opening_stock = openingQty;
+                    payload.branch_id = state.requireWriteBranchId();
+                }
+            }
+            const res = await api.post("/products", payload);
+            ui.toast.success(res.data?.message || "ချည် Master အသစ် သိမ်းဆည်းပြီးပါပြီ။");
         }
         document.getElementById("yarn-edit-modal")?.classList.add("hidden");
         await loadYarnInventory();
@@ -643,6 +735,8 @@ async function processImport(csvText) {
     const isExportedYarnFormat = headerCols[0] === "NO" && headerCols[1] === "BARCODE";
 
     const bulkItems = [];
+    let hasPositiveStock = false;
+
     for (let i = 1; i < lines.length; i++) {
         const row = parseCsvLine(lines[i]);
         if (row.length < 4) continue;
@@ -650,9 +744,13 @@ async function processImport(csvText) {
         if (isExportedYarnFormat) {
             const itemName = row[3] || "";
             if (!itemName) continue;
+            const code = cleanOptionalCode(row[1]);
+            const qty = row[10] !== undefined && row[10] !== "" ? parseAnyNumber(row[10], false) : 0;
+            if (qty > 0) hasPositiveStock = true;
+
             bulkItems.push({
-                sku: row[1] || null,
-                barcode: row[1] || null,
+                sku: code,
+                barcode: code,
                 category: row[2] || "ချည်",
                 item_name: itemName,
                 pattern: row[4] || null,
@@ -660,14 +758,18 @@ async function processImport(csvText) {
                 size: row[6] || "ပေါင်",
                 cost_price: parseAnyNumber(row[7], true),
                 wholesale_price: parseAnyNumber(row[8], true),
-                retail_price: parseAnyNumber(row[9] || row[8], true)
+                retail_price: parseAnyNumber(row[9] || row[8], true),
+                quantity: qty
             });
         } else {
             const itemName = row[3] || "";
             if (!itemName) continue;
+            const qty = row[10] !== undefined && row[10] !== "" ? parseAnyNumber(row[10], false) : 0;
+            if (qty > 0) hasPositiveStock = true;
+
             bulkItems.push({
-                sku: row[0] || null,
-                barcode: row[1] || null,
+                sku: cleanOptionalCode(row[0]),
+                barcode: cleanOptionalCode(row[1]),
                 category: row[2] || "ချည်",
                 item_name: itemName,
                 pattern: row[4] || null,
@@ -675,7 +777,8 @@ async function processImport(csvText) {
                 size: row[6] || "ပေါင်",
                 cost_price: parseAnyNumber(row[7], true),
                 retail_price: parseAnyNumber(row[8], true),
-                wholesale_price: parseAnyNumber(row[9] || row[8], true)
+                wholesale_price: parseAnyNumber(row[9] || row[8], true),
+                quantity: qty
             });
         }
     }
@@ -684,13 +787,23 @@ async function processImport(csvText) {
         return ui.toast.warning("သွင်းယူနိုင်သော ချည်အချက်အလက် မတွေ့ပါ။");
     }
 
+    const payload = { items: bulkItems };
+    if (!state.isAllBranches() && hasPositiveStock) {
+        const branchName = state.currentBranch?.name || "လက်ရှိနေရာ";
+        const includeOpening = await ui.confirm(
+            `CSV ဖိုင်ထဲတွင် လက်ကျန်အရေအတွက် (> 0) ပါဝင်နေပါသည်။ "${branchName}" ထဲသို့ ကနဦးစတော့ (Opening Stock) ပါ တစ်ခါတည်း ထည့်သွင်းလိုပါသလား?`,
+            "warning"
+        );
+        if (includeOpening) {
+            payload.branch_id = state.requireWriteBranchId();
+        }
+    }
+
     try {
         ui.toast.info(`ချည် Master (${bulkItems.length}) မျိုး သွင်းယူနေပါသည်...`);
-        const res = await api.post("/products/bulk", {
-            items: bulkItems
-        });
-        const payload = res?.data || res;
-        const msg = payload?.message || `ချည် Master (${payload?.importedCount ?? bulkItems.length}) မျိုး အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။`;
+        const res = await api.post("/products/bulk", payload);
+        const data = res?.data || res;
+        const msg = data?.message || `ချည် Master (${data?.importedCount ?? bulkItems.length}) မျိုး အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။`;
         ui.toast.success(msg);
         await loadYarnInventory();
     } catch (err) {

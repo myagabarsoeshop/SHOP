@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE 5 OF 5: cashbook-api/worker.js
 // MAIN WORKER ENTRYPOINT, AUTH, LEDGER STOCK REPORT, DASHBOARD & CRON JOBS
-// Version: 4.2.0 (Warehouse vs Shops Dashboard, Opening Col & Group Reports)
+// Version: 4.3.0 (Shop Category Stock/Yarn Alignment in Dashboard, Report & Backup)
 // =============================================================================
 
 import {
@@ -28,6 +28,7 @@ import {
     can,
     requirePermission,
     normalizeRole,
+    normalizeShopCategory,
     resolveBranchId,
     summarizeD1Meta,
     logAudit
@@ -36,6 +37,8 @@ import {
 import { handleInventoryRoutes } from "./routes-inventory.js";
 import { handleTransactionRoutes } from "./routes-transactions.js";
 import { handleFinanceRoutes } from "./routes-finance.js";
+
+const YARN_MATCH_SQL = "(COALESCE(p.shop_category, 'stock') = 'yarn' OR LOWER(COALESCE(p.category, '')) LIKE '%ချည်%' OR LOWER(COALESCE(p.category, '')) LIKE '%yarn%')";
 
 export default {
     async fetch(request, env, ctx) {
@@ -318,7 +321,7 @@ export default {
             }
 
             // =================================================================
-            // DELEGATE TO MODULAR ROUTE HANDLERS (FILES 2, 3, 4)
+            // DELEGATE TO MODULAR ROUTE HANDLERS
             // =================================================================
             const invResponse = await handleInventoryRoutes(request, env, url, path, method, auth);
             if (invResponse) return invResponse;
@@ -331,7 +334,7 @@ export default {
 
             // =================================================================
             // 3. MONTHLY 12-MONTH STOCK REPORT FROM STOCK_MOVEMENTS
-            // Supports ALL, WAREHOUSE, SHOPS, or Specific Branch + Garments/Yarns Filter
+            // Supports ALL, WAREHOUSE, SHOPS, or Specific Branch + Garments/Yarns
             // =================================================================
             if (path === "/api/reports/monthly-stock" && method === "GET") {
                 requirePermission(auth, "report.monthly_stock", "Stock Report ကြည့်ရှုခွင့် မရှိပါ");
@@ -363,9 +366,9 @@ export default {
 
                 let productGroupClause = "WHERE p.is_active = 1";
                 if (itemGroup === "yarns") {
-                    productGroupClause += " AND (p.category = 'ချည်' OR p.category LIKE 'ချည်%')";
+                    productGroupClause += ` AND ${YARN_MATCH_SQL}`;
                 } else if (itemGroup === "garments") {
-                    productGroupClause += " AND NOT (p.category = 'ချည်' OR p.category LIKE 'ချည်%')";
+                    productGroupClause += ` AND NOT ${YARN_MATCH_SQL}`;
                 }
 
                 const singleReportSql = `
@@ -398,7 +401,8 @@ export default {
                         GROUP BY sm.product_id
                     )
                     SELECT 
-                        p.id, p.sku, p.barcode, p.category, p.item_name, p.cost_price,
+                        p.id, p.sku, p.barcode, COALESCE(p.shop_category, 'stock') AS shop_category,
+                        p.category, p.item_name, p.cost_price,
                         COALESCE(am.year_opening_total, 0) AS opening_stock,
                         COALESCE(am.year_total_in, 0) AS total_in,
                         COALESCE(am.year_total_out, 0) AS total_out,
@@ -437,6 +441,7 @@ export default {
                         id: row.id,
                         sku: row.sku,
                         barcode: row.barcode,
+                        shop_category: normalizeShopCategory(row.shop_category, row.category),
                         category: row.category,
                         item_name: row.item_name,
                         opening_stock: roundQty(row.opening_stock || 0),
@@ -694,8 +699,8 @@ export default {
                     env.DB.prepare(`
                         SELECT bi.branch_id,
                                COALESCE(SUM(bi.quantity * p.cost_price), 0) AS stock_value,
-                               COALESCE(SUM(CASE WHEN p.category = 'ချည်' OR p.category LIKE 'ချည်%' THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS yarn_stock_value,
-                               COALESCE(SUM(CASE WHEN NOT (p.category = 'ချည်' OR p.category LIKE 'ချည်%') THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS garment_stock_value
+                               COALESCE(SUM(CASE WHEN ${YARN_MATCH_SQL} THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS yarn_stock_value,
+                               COALESCE(SUM(CASE WHEN NOT ${YARN_MATCH_SQL} THEN bi.quantity * p.cost_price ELSE 0 END), 0) AS garment_stock_value
                         FROM branch_inventory bi
                         JOIN products p ON bi.product_id = p.id
                         WHERE p.is_active = 1
@@ -861,7 +866,7 @@ export default {
                     wasteRes
                 ] = await env.DB.batch([
                     env.DB.prepare("SELECT id, code, name, type, phone, address, is_active FROM branches"),
-                    env.DB.prepare("SELECT id, sku, barcode, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price, alert_quantity, is_active FROM products"),
+                    env.DB.prepare("SELECT id, sku, barcode, COALESCE(shop_category, 'stock') AS shop_category, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price, alert_quantity, is_active FROM products"),
                     env.DB.prepare("SELECT branch_id, product_id, quantity, updated_at FROM branch_inventory"),
                     env.DB.prepare("SELECT id, name, phone, shop_name, entity_type, customer_type, credit_limit, current_debt, current_payable, address, is_active FROM customers"),
                     env.DB.prepare("SELECT id, branch_id, product_id, movement_type, quantity, effective_date, source_table, source_id, reason, created_by, approved_by, created_at FROM stock_movements WHERE effective_date >= ? AND effective_date <= ? ORDER BY id DESC LIMIT 10000").bind(startDate, endDate),
@@ -908,7 +913,7 @@ export default {
 
                 const [prodRes, salesRes, cbRes, custRes, purRes, yarnRes, wasteRes] = await env.DB.batch([
                     env.DB.prepare(`
-                        SELECT p.id, p.sku, p.category, p.item_name, p.pattern, p.size, p.color,
+                        SELECT p.id, p.sku, COALESCE(p.shop_category, 'stock') AS shop_category, p.category, p.item_name, p.pattern, p.size, p.color,
                                p.cost_price, p.retail_price, p.wholesale_price,
                                COALESCE(SUM(bi.quantity), 0) AS total_stock,
                                (COALESCE(SUM(bi.quantity), 0) * p.cost_price) AS total_value
@@ -957,7 +962,7 @@ export default {
                                COALESCE(SUM(bi.quantity), 0) AS current_stock
                         FROM products p
                         LEFT JOIN branch_inventory bi ON p.id = bi.product_id
-                        WHERE p.is_active = 1 AND (p.category = 'ချည်' OR p.category LIKE 'ချည်%')
+                        WHERE p.is_active = 1 AND ${YARN_MATCH_SQL}
                         GROUP BY p.id
                         ORDER BY p.id DESC
                     `),
@@ -1013,7 +1018,7 @@ export default {
   </Style>
  </Styles>
 `;
-                workbookXml += buildSheet("Products", ["ID", "SKU", "အမျိုးအစား", "ပစ္စည်းအမည်", "ဒီဇိုင်း/အဆင်", "ဆိုဒ်", "အရောင်", "အရင်းဈေး", "လက်လီဈေး", "လက်ကားဈေး", "လက်ကျန်အရေအတွက်", "စုစုပေါင်းတန်ဖိုး (Ks)"], products.map(p => [p.id, p.sku, p.category, p.item_name, p.pattern, p.size, p.color, p.cost_price, p.retail_price, p.wholesale_price, p.total_stock, p.total_value]));
+                workbookXml += buildSheet("Products", ["ID", "SKU", "Shop Category", "အမျိုးအစား", "ပစ္စည်းအမည်", "ဒီဇိုင်း/အဆင်", "ဆိုဒ်", "အရောင်", "အရင်းဈေး", "လက်လီဈေး", "လက်ကားဈေး", "လက်ကျန်အရေအတွက်", "စုစုပေါင်းတန်ဖိုး (Ks)"], products.map(p => [p.id, p.sku, p.shop_category, p.category, p.item_name, p.pattern, p.size, p.color, p.cost_price, p.retail_price, p.wholesale_price, p.total_stock, p.total_value]));
                 workbookXml += buildSheet("Sales", ["ဘောင်ချာအမှတ်", "ဆိုင်ခွဲ", "ဖောက်သည်", "အရောင်းအမျိုးအစား", "ငွေပေးချေမှု", "စုစုပေါင်း", "လျှော့ဈေး", "ကျသင့်ငွေ", "ပေးချေငွေ", "အကြွေးကျန်", "အခြေအနေ", "ရက်စွဲ"], sales.map(s => [s.invoice_no, s.branch_name, s.customer_name, s.sale_type, s.payment_method, s.total_amount, s.discount_amount, s.final_amount, s.paid_amount, s.debt_amount, s.status, s.created_at]));
                 workbookXml += buildSheet("Cashbook", ["ရက်စွဲ", "ဆိုင်ခွဲ", "ခေါင်းစဉ်", "အမျိုးအစား (IN/OUT)", "ငွေပေးချေမှု", "ဘဏ်အကောင့်", "ပမာဏ (Ks)", "အကြောင်းအရာ"], cashbook.map(c => [c.entry_date, c.branch_name, c.category_name, c.entry_type, c.payment_method, c.bank_account_name, c.amount, c.description]));
                 workbookXml += buildSheet("Customers", ["အမည်", "ဖုန်းနံပါတ်", "ဆိုင်/ပွဲရုံအမည်", "စာရင်းအမျိုးအစား", "လက်လီ/လက်ကား", "ရရန်ရှိအကြွေး (Ks)", "ပေးရန်ရှိအကြွေး (Ks)", "လိပ်စာ"], customers.map(c => [c.name, c.phone, c.shop_name, c.entity_type, c.customer_type, c.current_debt, c.current_payable, c.address]));

@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/system_setting.js
-// SYSTEM SETTINGS, USER RBAC MANAGEMENT, WAREHOUSE ASSIGNMENT & RECONCILIATION
-// Version: 4.2.0 (6-Location Support incl. Main Warehouse #6 & Clear Role Labels)
+// SYSTEM SETTINGS, USER RBAC MANAGEMENT, AES VAULT REVEAL & RECONCILIATION
+// Version: 4.4.0 (Password Vault Reveal, Eye Toggles, Generator & Autofill Fix)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -11,6 +11,7 @@ import { setKPI } from "../app.js";
 
 let allSystemUsers = [];
 let branchesList = [];
+let vaultAutoHideTimer = null;
 
 function isWarehouseLoc(loc) {
     return String(loc?.type || loc?.branch_type || "").toLowerCase() === "warehouse" ||
@@ -24,9 +25,97 @@ function formatLocationLabel(loc) {
     return code ? `${icon}${name} (${code})` : `${icon}${name}`;
 }
 
+function generateReadablePassword() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz";
+    const digits = "23456789";
+    let res = "";
+    for (let i = 0; i < 4; i++) {
+        res += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    res += "@";
+    for (let i = 0; i < 4; i++) {
+        res += digits.charAt(Math.floor(Math.random() * digits.length));
+    }
+    return res;
+}
+
+function bindPasswordEyeButtons(rootEl = document) {
+    rootEl.querySelectorAll(".btn-toggle-pwd").forEach(btn => {
+        if (btn.dataset.bound === "1") return;
+        btn.dataset.bound = "1";
+        btn.addEventListener("click", () => {
+            const targetId = btn.dataset.togglePwd;
+            const input = document.getElementById(targetId);
+            if (!input) return;
+
+            input.removeAttribute("readonly");
+            const isPwd = input.type === "password";
+            input.type = isPwd ? "text" : "password";
+
+            const icon = btn.querySelector("i");
+            if (icon) {
+                icon.className = isPwd ? "fa-regular fa-eye-slash text-xs" : "fa-regular fa-eye text-xs";
+            }
+            input.focus();
+        });
+    });
+}
+
+function resetVaultRevealBar(userObj = null) {
+    if (vaultAutoHideTimer) {
+        clearTimeout(vaultAutoHideTimer);
+        vaultAutoHideTimer = null;
+    }
+
+    const badge = document.getElementById("setting-vault-status-badge");
+    const displayInp = document.getElementById("setting-vault-password-display");
+    const revealBtn = document.getElementById("btn-reveal-vault-password");
+    const copyBtn = document.getElementById("btn-copy-vault-password");
+
+    if (displayInp) {
+        displayInp.type = "password";
+        displayInp.value = "";
+    }
+    if (copyBtn) copyBtn.disabled = true;
+
+    if (!userObj) {
+        if (badge) {
+            badge.className = "text-[11px] font-bold text-slate-400";
+            badge.textContent = "User အရင်ရွေးချယ်ပါ";
+        }
+        if (revealBtn) {
+            revealBtn.disabled = true;
+            revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+        }
+        return;
+    }
+
+    const hasVault = Number(userObj.has_vault) === 1;
+    if (hasVault) {
+        if (badge) {
+            badge.className = "text-[11px] font-bold text-emerald-500";
+            badge.textContent = "✅ Vault တွင် သိမ်းဆည်းထားပြီး";
+        }
+        if (revealBtn) {
+            revealBtn.disabled = false;
+            revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+        }
+    } else {
+        if (badge) {
+            badge.className = "text-[11px] font-bold text-amber-500";
+            badge.textContent = "⚠️ Vault မသိမ်းရသေးပါ (Reset ၁ ကြိမ်လုပ်ပေးပါ)";
+        }
+        if (revealBtn) {
+            revealBtn.disabled = true;
+            revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+        }
+    }
+}
+
 export async function initSystemSetting() {
     setupYearDropdown();
     bindEvents();
+    bindPasswordEyeButtons(document);
     fetchQuotaMetrics(false);
 
     const adminUserBox = document.getElementById("admin-users-password-section");
@@ -37,6 +126,7 @@ export async function initSystemSetting() {
             updateSystemKPIs();
             await loadSystemUsersForAdmin();
             injectAdminRoleAndReconcileControls(adminUserBox);
+            bindPasswordEyeButtons(adminUserBox);
         } else {
             adminUserBox.classList.add("hidden");
             updateSystemKPIs();
@@ -127,17 +217,17 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                 </button>
             </div>
 
-            <!-- 2. Create New Staff User -->
-            <form id="admin-create-user-form" class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-3">
+            <!-- 2. Create New Staff User (With Eye Toggle, Generator & Autofill Fix) -->
+            <form id="admin-create-user-form" autocomplete="off" class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-3">
                 <div class="space-y-2.5">
                     <div class="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                         <i class="fa-solid fa-user-plus text-emerald-500"></i>
                         <span>ဝန်ထမ်းအကောင့်အသစ် ဖွင့်လှစ်ရန်</span>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
-                        <input type="text" id="new-user-fullname" required placeholder="အမည်အပြည့်အစုံ *"
+                        <input type="text" id="new-user-fullname" required autocomplete="off" placeholder="အမည်အပြည့်အစုံ *"
                             class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
-                        <input type="text" id="new-user-username" required placeholder="Username *"
+                        <input type="text" id="new-user-username" required autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="Username *"
                             class="w-full text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
                     </div>
                     <div class="grid grid-cols-2 gap-2">
@@ -151,8 +241,18 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
                             ${branchOptionsHtml}
                         </select>
                     </div>
-                    <input type="password" id="new-user-password" required minlength="6" placeholder="စကားဝှက် (အနည်းဆုံး ၆ လုံး) *"
-                        class="w-full text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                    <div class="relative">
+                        <input type="password" id="new-user-password" required minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" placeholder="စကားဝှက် (အနည်းဆုံး ၆ လုံး) *"
+                            class="w-full pl-3 pr-14 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white">
+                        <button type="button" id="btn-gen-new-user-password" title="စကားဝှက်အသစ် ထုတ်ပေးမည်"
+                            class="absolute right-8 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-500 cursor-pointer p-1">
+                            <i class="fa-solid fa-dice text-xs"></i>
+                        </button>
+                        <button type="button" data-toggle-pwd="new-user-password" title="စကားဝှက် ကြည့်ရန်/ဖျောက်ရန်"
+                            class="btn-toggle-pwd absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer p-1">
+                            <i class="fa-regular fa-eye text-xs"></i>
+                        </button>
+                    </div>
                 </div>
                 <button type="submit" id="btn-create-new-user" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-xs cursor-pointer transition">
                     <i class="fa-solid fa-user-check mr-1"></i>ဝန်ထမ်းအကောင့် ဖွင့်မည်
@@ -183,6 +283,16 @@ function injectAdminRoleAndReconcileControls(adminUserBox) {
     document.getElementById("btn-save-user-role-branch")?.addEventListener("click", submitUpdateUserRoleAndBranch);
     document.getElementById("admin-create-user-form")?.addEventListener("submit", submitCreateNewUser);
     document.getElementById("btn-run-reconcile-check")?.addEventListener("click", runStockReconciliationCheck);
+
+    document.getElementById("btn-gen-new-user-password")?.addEventListener("click", () => {
+        const inp = document.getElementById("new-user-password");
+        if (!inp) return;
+        inp.removeAttribute("readonly");
+        inp.value = generateReadablePassword();
+        inp.type = "text";
+        const toggleIcon = document.querySelector('[data-toggle-pwd="new-user-password"] i');
+        if (toggleIcon) toggleIcon.className = "fa-regular fa-eye-slash text-xs";
+    });
 }
 
 async function submitCreateNewUser(e) {
@@ -207,8 +317,10 @@ async function submitCreateNewUser(e) {
             branch_id: branchId,
             password
         });
-        ui.toast.success(res?.data?.message || "ဝန်ထမ်းအကောင့်အသစ် ဖွင့်လှစ်ပြီးပါပြီ");
+        ui.toast.success(res?.data?.message || "ဝန်ထမ်းအကောင့်အသစ် ဖွင့်လှစ်ပြီးပါပြီ (Vault ထဲတွင်လည်း သိမ်းဆည်းပြီး)");
         document.getElementById("admin-create-user-form")?.reset();
+        const pwdInp = document.getElementById("new-user-password");
+        if (pwdInp) pwdInp.type = "password";
         await loadSystemUsersForAdmin();
     } catch (err) {
         ui.toast.error(err.message);
@@ -340,16 +452,98 @@ function bindEvents() {
                 }
                 if (roleEditSelect) roleEditSelect.value = userObj.role || "cashier";
                 if (branchEditSelect && userObj.branch_id) branchEditSelect.value = String(userObj.branch_id);
+                resetVaultRevealBar(userObj);
             } else {
                 if (usernameField) usernameField.value = "";
                 if (roleBranchField) roleBranchField.value = "";
+                resetVaultRevealBar(null);
             }
         };
     }
 
+    document.getElementById("btn-gen-admin-password")?.addEventListener("click", () => {
+        const inp = document.getElementById("setting-admin-new-password");
+        if (!inp) return;
+        inp.removeAttribute("readonly");
+        inp.value = generateReadablePassword();
+        inp.type = "text";
+        const toggleIcon = document.querySelector('[data-toggle-pwd="setting-admin-new-password"] i');
+        if (toggleIcon) toggleIcon.className = "fa-regular fa-eye-slash text-xs";
+    });
+
+    document.getElementById("btn-reveal-vault-password")?.addEventListener("click", toggleRevealVaultPassword);
+    document.getElementById("btn-copy-vault-password")?.addEventListener("click", copyVaultPassword);
+
     const adminPwdForm = document.getElementById("admin-reset-password-form");
     if (adminPwdForm) {
         adminPwdForm.onsubmit = submitAdminResetPassword;
+    }
+}
+
+async function toggleRevealVaultPassword() {
+    const userSelect = document.getElementById("setting-user-select");
+    const userId = userSelect ? Number(userSelect.value) : 0;
+    const displayInp = document.getElementById("setting-vault-password-display");
+    const revealBtn = document.getElementById("btn-reveal-vault-password");
+    const copyBtn = document.getElementById("btn-copy-vault-password");
+
+    if (!userId || !displayInp || !revealBtn) return;
+
+    // If already revealed -> hide it
+    if (displayInp.type === "text" && displayInp.value !== "") {
+        if (vaultAutoHideTimer) {
+            clearTimeout(vaultAutoHideTimer);
+            vaultAutoHideTimer = null;
+        }
+        displayInp.type = "password";
+        displayInp.value = "";
+        if (copyBtn) copyBtn.disabled = true;
+        revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+        return;
+    }
+
+    revealBtn.disabled = true;
+    revealBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>ဖော်နေသည်...</span>`;
+
+    try {
+        const res = await api.post("/system/reveal-password", { user_id: userId });
+        const plainPwd = res?.data?.password;
+        if (!plainPwd) throw new Error("စကားဝှက် ပြန်ဖော်၍မရပါ");
+
+        displayInp.value = plainPwd;
+        displayInp.type = "text";
+        if (copyBtn) copyBtn.disabled = false;
+        revealBtn.innerHTML = `<i class="fa-regular fa-eye-slash"></i><span>ဖျောက်မည်</span>`;
+
+        // Auto-hide after 30 seconds for security
+        if (vaultAutoHideTimer) clearTimeout(vaultAutoHideTimer);
+        vaultAutoHideTimer = setTimeout(() => {
+            if (displayInp) {
+                displayInp.type = "password";
+                displayInp.value = "";
+            }
+            if (copyBtn) copyBtn.disabled = true;
+            if (revealBtn) revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+        }, 30000);
+    } catch (err) {
+        ui.toast.error(err.message);
+        revealBtn.innerHTML = `<i class="fa-regular fa-eye"></i><span>ကြည့်မည်</span>`;
+    } finally {
+        revealBtn.disabled = false;
+    }
+}
+
+async function copyVaultPassword() {
+    const displayInp = document.getElementById("setting-vault-password-display");
+    const val = displayInp?.value || "";
+    if (!val) return;
+    try {
+        await navigator.clipboard.writeText(val);
+        ui.toast.success("စကားဝှက်ကို Clipboard သို့ Copy ကူးပြီးပါပြီ");
+    } catch {
+        displayInp?.select();
+        document.execCommand("copy");
+        ui.toast.success("စကားဝှက် Copy ကူးပြီးပါပြီ");
     }
 }
 
@@ -360,6 +554,7 @@ async function loadSystemUsersForAdmin() {
         const select = document.getElementById("setting-user-select");
         if (!select) return;
 
+        const prevVal = select.value;
         select.innerHTML = `<option value="">-- အသုံးပြုသူ (User) ရွေးချယ်ပါ --</option>`;
         allSystemUsers.forEach(u => {
             const opt = document.createElement("option");
@@ -371,6 +566,14 @@ async function loadSystemUsersForAdmin() {
             opt.textContent = `${u.full_name || u.username} (${u.role}) - [${branchLabel}]`;
             select.appendChild(opt);
         });
+
+        if (prevVal && allSystemUsers.some(u => String(u.id) === String(prevVal))) {
+            select.value = prevVal;
+            const matched = allSystemUsers.find(u => String(u.id) === String(prevVal));
+            resetVaultRevealBar(matched || null);
+        } else {
+            resetVaultRevealBar(null);
+        }
     } catch (err) {
         console.error("Failed to load system users:", err);
     }
@@ -408,7 +611,10 @@ async function submitAdminResetPassword(e) {
         const msg = res?.data?.message || res?.message || "စကားဝှက်အသစ် ပြောင်းလဲသိမ်းဆည်းပြီးပါပြီ။";
         ui.toast.success(msg);
 
-        if (newPwdInput) newPwdInput.value = "";
+        if (newPwdInput) {
+            newPwdInput.value = "";
+            newPwdInput.type = "password";
+        }
 
         const currentAdminId = Number(state.user?.id || 0);
         if (currentAdminId && userId === currentAdminId) {
@@ -416,6 +622,8 @@ async function submitAdminResetPassword(e) {
                 localStorage.removeItem("pos_token");
                 window.location.reload();
             }, 1200);
+        } else {
+            await loadSystemUsersForAdmin();
         }
     } catch (err) {
         ui.toast.error("စကားဝှက် ပြောင်း၍မရပါ: " + err.message);

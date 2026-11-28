@@ -1,0 +1,357 @@
+<!-- cashbook-frontend/views/opening_stock.html (Version 4.3.0 - Dedicated Opening Stock View) -->
+<div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+    
+    <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
+    <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
+        
+        <!-- ဘယ်ဘက်ခြမ်း: Shop Name, Shop Category (Stock/Yarn), Category Selectors & Search Box -->
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[320px]">
+            <!-- 1. Shop Name Filter -->
+            <div class="relative w-48 md:w-52 shrink-0">
+                <i class="fa-solid fa-store text-emerald-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <select id="os-branch-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
+                    <!-- Populated dynamically -->
+                </select>
+                <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+
+            <!-- 2. Shop Category Filter (Stock vs Yarn) -->
+            <div class="relative w-40 shrink-0">
+                <i class="fa-solid fa-layer-group text-teal-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <select id="os-shop-cat-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
+                    <option value="">အုပ်စု အားလုံး</option>
+                    <option value="stock">အထည် (Stock)</option>
+                    <option value="yarn">ချည် (Yarn)</option>
+                </select>
+                <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+
+            <!-- 3. Category Filter -->
+            <div class="relative w-40 shrink-0">
+                <i class="fa-solid fa-tags text-blue-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <select id="os-category-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-800 dark:text-white cursor-pointer appearance-none shadow-sm">
+                    <option value="">အမျိုးအစား အားလုံး</option>
+                </select>
+                <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+
+            <!-- 4. Live Search Input -->
+            <div class="relative flex-1 min-w-[200px] max-w-sm">
+                <i class="fa-solid fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                <input type="text" id="os-search" placeholder="SKU / Barcode / ပစ္စည်းအမည် / ဆိုင်ခွဲ ရှာရန်..." 
+                    class="w-full pl-9 pr-4 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white transition shadow-sm">
+            </div>
+        </div>
+
+        <!-- ညာဘက်ခြမ်း: Refresh, Export CSV, Import CSV နှင့် Add New Button -->
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="btn-refresh-opening" title="စာရင်းများ ပြန်လည်ဆွဲယူမည်" 
+                class="w-9 h-9 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center justify-center cursor-pointer shadow-sm active:scale-95">
+                <i class="fa-solid fa-arrows-rotate text-xs"></i>
+            </button>
+
+            <button type="button" id="btn-export-opening-csv" title="Opening Stock အားလုံးကို CSV ဖြင့် ထုတ်ယူမည်" 
+                class="px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95">
+                <i class="fa-solid fa-file-export text-emerald-500 text-xs"></i>
+                <span class="hidden sm:inline">Export CSV</span>
+            </button>
+
+            <button type="button" id="btn-import-opening-csv" title="CSV ဖြင့် Opening Stock အစုလိုက် သွင်းယူမည်" 
+                class="px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95">
+                <i class="fa-solid fa-file-import text-amber-500 text-xs"></i>
+                <span class="hidden lg:inline">Import CSV</span>
+            </button>
+
+            <div class="h-5 w-[1px] bg-slate-300 dark:bg-slate-700 mx-1"></div>
+
+            <button type="button" id="btn-add-opening-entry" 
+                class="px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-xs rounded-xl shadow-md shadow-teal-600/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
+                <i class="fa-solid fa-plus text-xs"></i>
+                <span>Add Opening Stock</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Opening Stock Table Container (၁၆ ကော်လံစနစ် - အတိအကျ) -->
+    <div class="flex-1 overflow-x-auto overflow-y-auto relative">
+        <table class="w-full text-left border-collapse min-w-[1950px]">
+            <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
+                <tr class="h-11">
+                    <th class="py-2.5 px-3 w-12 text-center">NO</th>
+                    <th class="py-2.5 px-3 w-28 text-left">DATE</th>
+                    <th class="py-2.5 px-3 w-28 text-left">SKU</th>
+                    <th class="py-2.5 px-3 w-28 text-left">BARCODE</th>
+                    <th class="py-2.5 px-3 w-28 text-center">SHOP CATEGORY</th>
+                    <th class="py-2.5 px-4 w-32 text-left">CATEGORY</th>
+                    <th class="py-2.5 px-4 min-w-[180px] text-left">ITEM NAME</th>
+                    <th class="py-2.5 px-3 w-24 text-left">PATTERN</th>
+                    <th class="py-2.5 px-3 w-24 text-left">COLOR</th>
+                    <th class="py-2.5 px-3 w-20 text-center">UNIT/SIZE</th>
+                    <th class="py-2.5 px-4 w-28 text-right">COST PRICE</th>
+                    <th class="py-2.5 px-4 w-28 text-right">WHOLESALE</th>
+                    <th class="py-2.5 px-4 w-28 text-right">RETAIL</th>
+                    <th class="py-2.5 px-4 w-32 text-right text-emerald-600 dark:text-emerald-400">CURRENT STOCK</th>
+                    <th class="py-2.5 px-4 w-40 text-left">SHOP NAME</th>
+                    <th class="py-2.5 px-3 w-32 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
+                        ACTION
+                    </th>
+                </tr>
+            </thead>
+            
+            <tbody id="os-table-body">
+                <tr>
+                    <td colspan="16" class="p-16 text-center text-slate-400">
+                        <i class="fa-solid fa-spinner fa-spin text-2xl mb-3 text-teal-500"></i>
+                        <div class="font-bold text-xs">Opening Stock စာရင်းများ ဆွဲယူနေပါသည်...</div>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination Footer Container -->
+    <div id="opening-stock-pagination" class="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"></div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- 1. Add / Edit Opening Stock Entry Modal                               -->
+<!-- ===================================================================== -->
+<div id="opening-entry-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-2 md:p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[95vh] overflow-hidden">
+        
+        <!-- Modal Header -->
+        <div class="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-400 flex items-center justify-center text-base">
+                    <i class="fa-solid fa-clipboard-check"></i>
+                </div>
+                <div>
+                    <h3 id="opening-modal-title" class="text-sm font-extrabold flex items-center gap-2">
+                        <span>ကနဦးစတော့ စာရင်းသွင်းမည် (Add Opening Stock)</span>
+                    </h3>
+                    <div class="text-[11px] text-slate-400">သက်ဆိုင်ရာ ဆိုင်ခွဲ/ဂိုဒေါင်၏ စတော့လက်ကျန်စာရင်းဖွင့် မှတ်တမ်း</div>
+                </div>
+            </div>
+            <button type="button" id="btn-close-entry-modal" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer transition">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+        </div>
+
+        <!-- Form Body -->
+        <form id="opening-entry-form" class="p-5 space-y-3.5 overflow-y-auto">
+            <input type="hidden" id="oe-item-id" value="">
+            <input type="hidden" id="oe-product-id" value="">
+
+            <!-- Row 1: Shop Name, Shop Category (Stock/Yarn) & Date -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50 dark:bg-slate-950/60 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဆိုင်ခွဲ / ဂိုဒေါင် (Shop Name) *</label>
+                    <div class="relative">
+                        <select id="oe-branch-id" required class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer">
+                            <!-- Dynamically loaded branches -->
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Shop Category *</label>
+                    <div class="relative">
+                        <select id="oe-shop-category" required class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer">
+                            <option value="stock" selected>Stock (အထည်)</option>
+                            <option value="yarn">Yarn (ချည်)</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">စာရင်းဖွင့် ရက်စွဲ *</label>
+                    <input type="date" id="oe-date" required
+                        class="w-full text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+            </div>
+
+            <!-- Row 2: Existing Product Quick Selector / Autocomplete -->
+            <div id="oe-existing-prod-wrap" class="relative">
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ရှိပြီးသား ပစ္စည်းမှ ရွေးချယ်ရန် (မဖြစ်မနေ မလိုပါ)</label>
+                <div class="relative">
+                    <i class="fa-solid fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input type="text" id="oe-prod-autocomplete" autocomplete="off" placeholder="ရှိပြီးသား SKU / Barcode / အထည်အမည် ရိုက်ရှာပါက အောက်ပါအကွက်များ အလိုအလျောက် ဖြည့်ပေးပါမည်..."
+                        class="w-full pl-9 pr-8 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    <button type="button" id="btn-clear-oe-autocomplete" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-500 text-xs">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+                <div id="oe-autocomplete-list" class="hidden absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl shadow-xl z-50 max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"></div>
+            </div>
+
+            <!-- Row 3: Product Master Details -->
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အမျိုးအစား (Category) *</label>
+                    <input type="text" id="oe-category" required list="oe-category-suggestions" placeholder="ပုဆိုး / လုံချည် / အင်္ကျီ / ချည်"
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    <datalist id="oe-category-suggestions">
+                        <option value="ပုဆိုး"><option value="လုံချည်"><option value="အင်္ကျီ"><option value="ပိတ်စ"><option value="ပိုးထည်"><option value="ချည်">
+                    </datalist>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ပစ္စည်းအမည် (Item Name) *</label>
+                    <input type="text" id="oe-item-name" required placeholder="ဥပမာ - ကချင်ရိုးရာပိုးထည်"
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+            </div>
+
+            <!-- Row 4: Pattern, Color & Unit -->
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဒီဇိုင်း / အဆင် (Pattern)</label>
+                    <input type="text" id="oe-pattern" placeholder="အကွက်စိပ်"
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အရောင် (Color)</label>
+                    <input type="text" id="oe-color" placeholder="နက်ပြာ"
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit / Size) *</label>
+                    <input type="text" id="oe-size" list="oe-unit-suggestions" value="ထည်"
+                        class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    <datalist id="oe-unit-suggestions">
+                        <option value="ထည်"><option value="ပေါင်"><option value="လိပ်"><option value="စုံ"><option value="Free Size">
+                    </datalist>
+                </div>
+            </div>
+
+            <!-- Row 5: Cost, Wholesale & Retail Prices -->
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အရင်းဈေး (Cost Price)</label>
+                    <input type="number" id="oe-cost-price" min="0" step="any" value="0"
+                        class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ကားရောင်းဈေး</label>
+                    <input type="number" id="oe-wholesale-price" min="0" step="any" value="0"
+                        class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-blue-600 dark:text-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်လီရောင်းဈေး</label>
+                    <input type="number" id="oe-retail-price" min="0" step="any" value="0"
+                        class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+            </div>
+
+            <!-- Row 6: Opening Quantity (Current Stock) -->
+            <div class="p-3 bg-teal-50/70 dark:bg-teal-950/30 rounded-2xl border border-teal-500/30 flex items-center justify-between gap-4">
+                <div>
+                    <label class="block text-xs font-black text-teal-800 dark:text-teal-300 mb-0.5">
+                        ကနဦးလက်ကျန် အရေအတွက် (Opening Qty / Current Stock) *
+                    </label>
+                    <span class="text-[11px] text-teal-600 dark:text-teal-400">အတည်ပြုပါက ရွေးချယ်ထားသော ဆိုင်ခွဲ/ဂိုဒေါင်၏ လက်ကျန်နှင့် Movement Ledger သို့ တိုက်ရိုက်ဝင်သွားပါမည်။</span>
+                </div>
+                <input type="number" id="oe-opening-qty" min="0.1" step="any" required placeholder="0"
+                    class="w-36 text-lg font-mono font-black bg-white dark:bg-slate-900 border border-teal-500 rounded-xl px-3.5 py-1.5 text-right text-teal-600 dark:text-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500">
+            </div>
+
+            <!-- Row 7: Codes (SKU / Barcode) -->
+            <div class="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်ကုတ် (SKU)</label>
+                    <input type="text" id="oe-sku" placeholder="အလွတ်ထားပါက Auto (SLK-0001 / YN-0001)"
+                        class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
+                    <input type="text" id="oe-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto"
+                        class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
+                <button type="button" id="btn-cancel-entry-modal" class="px-4 py-2.5 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-white font-bold text-xs rounded-xl transition cursor-pointer">
+                    မလုပ်ပါ
+                </button>
+                <button type="submit" id="btn-submit-opening-entry" class="px-5 py-2.5 bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-teal-600/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
+                    <i class="fa-solid fa-check"></i>
+                    <span>ကနဦးစတော့ သိမ်းဆည်းမည်</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- 2. Opening Stock CSV Bulk Import Modal                                -->
+<!-- ===================================================================== -->
+<div id="opening-import-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-2 md:p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh] overflow-hidden">
+        
+        <div class="px-5 py-3.5 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <i class="fa-solid fa-file-import text-amber-400 text-base"></i>
+                <h3 class="text-xs font-extrabold">CSV ဖိုင်ဖြင့် Opening Stock အစုလိုက် သွင်းယူခြင်း</h3>
+            </div>
+            <button type="button" id="btn-close-import-modal" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer transition">
+                <i class="fa-solid fa-xmark text-sm"></i>
+            </button>
+        </div>
+
+        <div class="p-5 space-y-4 overflow-y-auto">
+            <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500/30 space-y-2">
+                <div class="text-xs font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-lightbulb"></i>
+                    <span>CSV Format လမ်းညွှန်ချက် (၁၆ ကော်လံ သို့မဟုတ် စံပုံစံ)</span>
+                </div>
+                <p class="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed font-semibold">
+                    • <b>SHOP NAME</b> ကော်လံတွင် သက်ဆိုင်ရာ ဆိုင်ခွဲအမည် (သို့မဟုတ် <b>Main Warehouse / WH</b>) ထည့်သွင်းနိုင်ပါသည်။ မပါပါက အောက်ရှိ မူလသတ်မှတ်ဆိုင်ခွဲထဲသို့ ထည့်ပေးပါမည်။<br>
+                    • <b>SHOP CATEGORY</b> တွင် <b>Stock</b> (အထည်) သို့မဟုတ် <b>Yarn</b> (ချည်) ထည့်သွင်းနိုင်ပါသည်။<br>
+                    • <b>SKU / Barcode</b> အလွတ်ထားပါက စနစ်မှ Category အလိုက် Code-128 (ဥပမာ - <b>SLK-0001</b>, <b>YN-0001</b>) အလိုအလျောက် ထုတ်ပေးပါမည်။<br>
+                    • ယခင်စာရင်းဟောင်းများကို မဖျက်ဘဲ အသစ်ထပ်မံ <b>ပေါင်းထည့် (Additive)</b> ပေးပါမည်။
+                </p>
+                <div class="pt-1">
+                    <button type="button" id="btn-download-os-template" class="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500 hover:text-white text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Excel / CSV Template ဒေါင်းလုဒ်ရယူရန်</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Default Branch & Date Selection for Import -->
+            <div class="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-950/60 rounded-2xl border border-slate-200 dark:border-slate-800">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">CSV ထဲတွင် ဆိုင်ခွဲမပါပါက မူလထားမည့် ဆိုင်/ဂိုဒေါင်</label>
+                    <select id="os-import-default-branch" class="w-full text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                        <!-- Loaded dynamically -->
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">မူလ စာရင်းဖွင့်ရက်စွဲ (As of Date)</label>
+                    <input type="date" id="os-import-default-date" class="w-full text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white">
+                </div>
+            </div>
+
+            <!-- Drag & Drop / File Input Box -->
+            <div id="os-drop-zone" class="p-6 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-500 rounded-2xl text-center cursor-pointer transition bg-slate-50/50 dark:bg-slate-950/50">
+                <i class="fa-solid fa-file-csv text-3xl text-teal-500 mb-2"></i>
+                <div class="text-xs font-extrabold text-slate-800 dark:text-slate-200">CSV ဖိုင် ရွေးချယ်ပါ (သို့မဟုတ် ဖိုင်ကို ဤနေရာသို့ ဆွဲထည့်ပါ)</div>
+                <div class="text-[11px] text-slate-400 mt-1" id="os-selected-file-label">.csv format သာ လက်ခံပါသည်</div>
+                <input type="file" id="os-file-input" accept=".csv" class="hidden">
+            </div>
+
+            <!-- Preview Counter Box -->
+            <div id="os-preview-box" class="hidden p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                <span>ဖတ်ရှုတွေ့ရှိသော ပစ္စည်းအရေအတွက်: <b id="os-preview-count" class="text-teal-600 dark:text-teal-400 font-mono">0</b> မျိုး</span>
+            </div>
+        </div>
+
+        <div class="p-4 bg-slate-100 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
+            <button type="button" id="btn-cancel-import-modal" class="px-4 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-white font-bold text-xs rounded-xl cursor-pointer">
+                မလုပ်ပါ
+            </button>
+            <button type="button" id="btn-start-import-csv" disabled class="px-5 py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl shadow-md transition flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-upload"></i>
+                <span>CSV စတင် သွင်းယူမည်</span>
+            </button>
+        </div>
+    </div>
+</div>

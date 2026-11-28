@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/inventory.js
-// BRANCH/WAREHOUSE INVENTORY, DIRECT OPENING STOCK, BARCODE PRINT & ADJUSTMENTS
-// Version: 4.2.0 (Direct Opening Stock, Draft Delete, Auto SKU, Barcode Sticker)
+// GARMENT STOCK BALANCES, CONTROLS (TRANSFER & WASTE) & STOCK ADJUSTMENT WORKFLOW
+// Version: 4.3.0 (Dedicated Garment Stock, No Opening Tabs, Auto SKU Barcode Print)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -13,14 +13,7 @@ import { PaginationController } from "../core/pagination.js";
 let products = [];
 let currentFilteredProducts = [];
 let branchesList = [];
-let activeTab = "balances"; // 'balances' | 'opening' | 'adjustments'
-
-// Opening Stock & Adjustments State
-let openingCounts = [];
-let activeOpeningDetail = null;
-let openingDraftMap = new Map(); // product_id -> quantity
-let directOpeningQtyMap = new Map(); // product_id -> quantity for Direct Opening Entry
-
+let activeTab = "balances"; // 'balances' | 'adjustments'
 let adjustmentsList = [];
 
 const pagination = new PaginationController({
@@ -40,162 +33,17 @@ function parseAnyNumber(val, isInteger = true) {
     return isInteger ? Math.round(num) : Math.round(num * 1000) / 1000;
 }
 
-function parseCsvLine(line) {
-    const result = [];
-    let current = "";
-    let inQuotes = false;
-
-    for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') {
-            if (inQuotes && line[i + 1] === '"') {
-                current += '"';
-                i++;
-            } else {
-                inQuotes = !inQuotes;
-            }
-        } else if (ch === "," && !inQuotes) {
-            result.push(current.trim());
-            current = "";
-        } else {
-            current += ch;
-        }
-    }
-    result.push(current.trim());
-    return result;
-}
-
 export async function initInventory() {
     activeTab = "balances";
-    activeOpeningDetail = null;
-    openingDraftMap.clear();
-    directOpeningQtyMap.clear();
-
-    injectStockControlWorkspace();
     bindEvents();
     await loadBranches();
     await loadInventory();
-    await loadOpeningStatusBadge();
-}
-
-/**
- * Opening Stock (Direct) နှင့် Stock Count/Adjustment Sub-tabs များ ထည့်သွင်းခြင်း
- */
-function injectStockControlWorkspace() {
-    const canStockControl = state.can("opening.create") || state.can("adjustment.create") || state.canApproveStock();
-    if (!canStockControl) return;
-
-    const viewContainer = document.getElementById("view-container");
-    const mainCard = Array.from(viewContainer?.children || []).find(
-        el => el.id !== "all-branch-readonly-banner" && el.id !== "warehouse-context-banner"
-    ) || viewContainer?.firstElementChild;
-    if (!mainCard || document.getElementById("inv-subtabs-bar")) return;
-
-    const subTabsBar = document.createElement("div");
-    subTabsBar.id = "inv-subtabs-bar";
-    subTabsBar.className = "px-3 py-2 bg-slate-100/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0";
-    subTabsBar.innerHTML = `
-        <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
-            <button type="button" id="inv-tab-balances" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5">
-                <i class="fa-solid fa-boxes-stacked"></i>
-                <span>လက်ကျန်စာရင်း (Balances)</span>
-            </button>
-            <button type="button" id="inv-tab-opening" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5">
-                <i class="fa-solid fa-clipboard-check"></i>
-                <span>ကနဦးစတော့ (Opening Stock)</span>
-            </button>
-            <button type="button" id="inv-tab-adjustments" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5">
-                <i class="fa-solid fa-scale-balanced"></i>
-                <span>စတော့ရေတွက်/ပြင်ဆင်ချက် (Adjustment)</span>
-            </button>
-        </div>
-        <div id="inv-opening-status-badge-container" class="flex items-center gap-2 text-xs"></div>
-    `;
-
-    mainCard.prepend(subTabsBar);
-
-    const dynamicPanel = document.createElement("div");
-    dynamicPanel.id = "inv-workflow-panel";
-    dynamicPanel.className = "hidden flex-1 overflow-y-auto p-4 bg-slate-50/40 dark:bg-slate-950/40";
-    mainCard.appendChild(dynamicPanel);
-
-    document.getElementById("inv-tab-balances")?.addEventListener("click", () => switchInventoryTab("balances"));
-    document.getElementById("inv-tab-opening")?.addEventListener("click", () => switchInventoryTab("opening"));
-    document.getElementById("inv-tab-adjustments")?.addEventListener("click", () => switchInventoryTab("adjustments"));
-}
-
-async function switchInventoryTab(tabName) {
-    activeTab = tabName;
-    const tabBtns = {
-        balances: document.getElementById("inv-tab-balances"),
-        opening: document.getElementById("inv-tab-opening"),
-        adjustments: document.getElementById("inv-tab-adjustments")
-    };
-
-    Object.entries(tabBtns).forEach(([key, btn]) => {
-        if (!btn) return;
-        if (key === tabName) {
-            btn.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
-        } else {
-            btn.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
-        }
-    });
-
-    const workflowPanel = document.getElementById("inv-workflow-panel");
-    const tableWrapper = document.getElementById("inv-table-body")?.closest("div.flex-1");
-    const paginationEl = document.getElementById("inventory-pagination");
-    const toolbarEl = document.getElementById("inv-search")?.closest("div.p-3");
-
-    if (tabName === "balances") {
-        workflowPanel?.classList.add("hidden");
-        tableWrapper?.classList.remove("hidden");
-        paginationEl?.classList.remove("hidden");
-        toolbarEl?.classList.remove("hidden");
-        await loadInventory();
-    } else {
-        tableWrapper?.classList.add("hidden");
-        paginationEl?.classList.add("hidden");
-        toolbarEl?.classList.add("hidden");
-        workflowPanel?.classList.remove("hidden");
-
-        if (tabName === "opening") {
-            await renderOpeningStockWorkspace();
-        } else if (tabName === "adjustments") {
-            await renderAdjustmentsWorkspace();
-        }
-    }
-}
-
-async function loadOpeningStatusBadge() {
-    const container = document.getElementById("inv-opening-status-badge-container");
-    if (!container || !state.can("opening.create")) return;
-
-    try {
-        const branchId = state.getBranchId();
-        const res = await api.get("/opening-stock", { branch_id: branchId });
-        openingCounts = res.data || [];
-
-        const postedCount = openingCounts.filter(o => o.status === "approved").length;
-        const draftCount = openingCounts.filter(o => o.status === "draft" || o.status === "rejected").length;
-
-        if (state.isAllBranches()) {
-            container.innerHTML = `<span class="text-slate-500 dark:text-slate-400 font-bold text-[11px]">Opening Posted: <b class="text-emerald-600 dark:text-emerald-400">${postedCount}</b> စောင်</span>`;
-            return;
-        }
-
-        if (postedCount > 0) {
-            container.innerHTML = `<span class="text-slate-400 font-bold text-[11px]">Opening:</span> ${ui.statusBadge("approved")} <span class="text-[11px] font-mono font-bold text-slate-500">(${postedCount} စောင်)</span>`;
-        } else if (draftCount > 0) {
-            container.innerHTML = `<span class="text-slate-400 font-bold text-[11px]">Opening:</span> ${ui.statusBadge("draft")}`;
-        } else {
-            container.innerHTML = `<span class="px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold text-[11px]">Direct Opening Ready</span>`;
-        }
-    } catch {
-        // Ignore badge error
-    }
 }
 
 function bindEvents() {
+    document.getElementById("inv-tab-balances")?.addEventListener("click", () => switchInventoryTab("balances"));
+    document.getElementById("inv-tab-adjustments")?.addEventListener("click", () => switchInventoryTab("adjustments"));
+
     document.getElementById("btn-export-csv")?.addEventListener("click", exportToCSV);
 
     const refreshBtn = document.getElementById("btn-refresh-inventory");
@@ -204,26 +52,10 @@ function bindEvents() {
             const icon = refreshBtn.querySelector("i");
             icon?.classList.add("fa-spin");
             await loadInventory();
-            await loadOpeningStatusBadge();
             setTimeout(() => icon?.classList.remove("fa-spin"), 400);
-            ui.toast.info("စတော့လက်ကျန် စာရင်းများ အသစ်ပြန်လည်ဆွဲယူပြီးပါပြီ");
+            ui.toast.info("အထည်လက်ကျန် စာရင်းများ အသစ်ဆွဲယူပြီးပါပြီ");
         });
     }
-
-    if (state.canManageCatalog()) {
-        document.getElementById("btn-add-product")?.classList.remove("hidden");
-        document.getElementById("btn-import-csv")?.classList.remove("hidden");
-        document.getElementById("btn-add-product")?.addEventListener("click", () => openProductModal());
-        document.getElementById("btn-import-csv")?.addEventListener("click", triggerImport);
-    } else {
-        document.getElementById("btn-add-product")?.classList.add("hidden");
-        document.getElementById("btn-import-csv")?.classList.add("hidden");
-    }
-
-    document.getElementById("btn-close-product-modal")?.addEventListener("click", () => {
-        document.getElementById("product-modal")?.classList.add("hidden");
-    });
-    document.getElementById("product-form")?.addEventListener("submit", submitProduct);
 
     document.getElementById("btn-close-waste-modal")?.addEventListener("click", () => {
         document.getElementById("waste-modal")?.classList.add("hidden");
@@ -237,6 +69,39 @@ function bindEvents() {
 
     document.getElementById("inv-category-filter")?.addEventListener("change", filterAndRender);
     document.getElementById("inv-search")?.addEventListener("input", filterAndRender);
+}
+
+function switchInventoryTab(tabName) {
+    activeTab = tabName;
+    const btnBalances = document.getElementById("inv-tab-balances");
+    const btnAdjustments = document.getElementById("inv-tab-adjustments");
+    const hintEl = document.getElementById("inv-tab-status-hint");
+    const toolbarEl = document.getElementById("inv-balances-toolbar");
+    const tableWrapper = document.getElementById("inv-balances-table-wrap");
+    const paginationEl = document.getElementById("inventory-pagination");
+    const workflowPanel = document.getElementById("inv-workflow-panel");
+
+    if (tabName === "balances") {
+        if (btnBalances) btnBalances.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
+        if (btnAdjustments) btnAdjustments.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
+        if (hintEl) hintEl.innerHTML = `<span>အထည်လက်ကျန် စာရင်းများ</span>`;
+
+        toolbarEl?.classList.remove("hidden");
+        tableWrapper?.classList.remove("hidden");
+        paginationEl?.classList.remove("hidden");
+        workflowPanel?.classList.add("hidden");
+        loadInventory();
+    } else {
+        if (btnAdjustments) btnAdjustments.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
+        if (btnBalances) btnBalances.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
+        if (hintEl) hintEl.innerHTML = `<span class="text-amber-600 dark:text-amber-400 font-bold">စတော့ရေတွက်ခြင်းနှင့် ကွဲလွဲမှု ပြင်ဆင်ချက်တင်ပြခြင်း</span>`;
+
+        toolbarEl?.classList.add("hidden");
+        tableWrapper?.classList.add("hidden");
+        paginationEl?.classList.add("hidden");
+        workflowPanel?.classList.remove("hidden");
+        renderAdjustmentsWorkspace();
+    }
 }
 
 async function loadBranches() {
@@ -260,7 +125,8 @@ async function loadInventory() {
 
     try {
         const branchId = state.getBranchId();
-        const res = await api.get("/products", { branch_id: branchId });
+        // Strictly fetch garments only (shop_category = 'stock')
+        const res = await api.get("/products", { branch_id: branchId, shop_category: "stock" });
         products = (res.data || []).map(p => {
             const stockVal = Number(p.current_stock ?? p.quantity ?? p.stock ?? 0);
             return {
@@ -304,7 +170,7 @@ function updateInventoryKPIs() {
         : 0;
     const lowStockCount = products.filter(p => Number(p.current_stock || 0) <= Number(p.alert_quantity || 5)).length;
 
-    setKPI(1, "Total Category", totalTypes, "fa-tags", "blue");
+    setKPI(1, "Garment Types", totalTypes, "fa-tags", "blue");
     setKPI(2, "Stock Balances", totalPieces, "fa-shirt", "emerald");
     setKPI(3, "Stock Value", canViewCost ? totalCostValue : "-", "fa-vault", "amber");
     setKPI(4, "Low Stock", lowStockCount, "fa-triangle-exclamation", "rose");
@@ -335,7 +201,7 @@ function renderTable() {
             <tr>
                 <td colspan="13" class="p-16 text-center text-slate-400 text-xs font-bold">
                     <i class="fa-solid fa-shirt text-3xl mb-3 opacity-30"></i>
-                    <div>အထည်လက်ကျန် စာရင်း မရှိသေးပါ</div>
+                    <div>အထည်လက်ကျန် စာရင်း မရှိသေးပါ (Opening Stock သို့မဟုတ် အဝယ်စာရင်းမှတစ်ဆင့် စတင်ထည့်သွင်းပါ)</div>
                 </td>
             </tr>
         `;
@@ -343,7 +209,6 @@ function renderTable() {
         return;
     }
 
-    const canManageMaster = state.canManageCatalog();
     const canViewCost = state.canViewCost();
     const isAllView = state.isAllBranches();
     const canTransfer = !isAllView && state.can("transfer.create");
@@ -363,47 +228,32 @@ function renderTable() {
         const safeId = ui.escapeHtml(item.id);
         const btnList = [];
 
+        // 1. Code-128 Barcode Sticker Print (All Staff)
         if (item.barcode || item.sku) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="Code-128 Barcode စတစ်ကာ Print ထုတ်မည်" 
-                    class="btn-barcode-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-700 text-slate-700 hover:text-white dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    class="btn-barcode-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-700 text-slate-700 hover:text-white dark:text-slate-300 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-xs active:scale-95">
                     <i class="fa-solid fa-barcode text-xs"></i>
                 </button>
             `);
         }
 
-        if (canManageMaster) {
-            btnList.push(`
-                <button type="button" data-id="${safeId}" title="ပစ္စည်း Master အချက်အလက် ပြင်ဆင်မည် (စတော့မပါ)" 
-                    class="btn-edit-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 text-blue-600 hover:text-white dark:text-blue-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
-                    <i class="fa-solid fa-pen-to-square text-xs"></i>
-                </button>
-            `);
-        }
-
+        // 2. Transfer Out to another shop/warehouse
         if (canTransfer) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="ဆိုင်ခွဲ/ဂိုဒေါင်သို့ ပစ္စည်းလွှဲပြောင်းမည် (Pending)" 
-                    class="btn-transfer-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-purple-600 text-purple-600 hover:text-white dark:text-purple-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    class="btn-transfer-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-purple-600 text-purple-600 hover:text-white dark:text-purple-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-xs active:scale-95">
                     <i class="fa-solid fa-parachute-box text-xs"></i>
                 </button>
             `);
         }
 
+        // 3. Log Waste / Damage
         if (canWaste) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="ပျက်စီး/အလေအလွင့် စာရင်းသွင်းမည်" 
-                    class="btn-waste-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-amber-500 text-amber-600 hover:text-white dark:text-amber-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
+                    class="btn-waste-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-amber-500 text-amber-600 hover:text-white dark:text-amber-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-xs active:scale-95">
                     <i class="fa-solid fa-box-open text-xs"></i>
-                </button>
-            `);
-        }
-
-        if (canManageMaster) {
-            btnList.push(`
-                <button type="button" data-id="${safeId}" title="စာရင်းမှ ပိတ်သိမ်းမည် (Soft Delete)" 
-                    class="btn-delete-prod w-7 h-7 flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 text-rose-500 hover:text-white dark:text-rose-400 rounded-lg border border-slate-200 dark:border-slate-700/80 transition cursor-pointer shadow-sm active:scale-95">
-                    <i class="fa-solid fa-trash-can text-xs"></i>
                 </button>
             `);
         }
@@ -433,7 +283,7 @@ function renderTable() {
                 ${stock.toLocaleString()}
             </td>
             <td class="py-2 px-3 text-center w-24">${statusBadge}</td>
-            <td class="py-2 px-3 text-center sticky right-0 z-10 w-40">${actionButtons}</td>
+            <td class="py-2 px-3 text-center sticky right-0 z-10 w-32">${actionButtons}</td>
         `;
         tbody.appendChild(tr);
     });
@@ -459,446 +309,12 @@ function renderTable() {
         };
     });
 
-    if (canManageMaster) {
-        tbody.querySelectorAll(".btn-edit-prod").forEach(btn => {
-            btn.onclick = () => {
-                const prod = products.find(p => p.id === Number(btn.dataset.id));
-                if (prod) openProductModal(prod);
-            };
-        });
-
-        tbody.querySelectorAll(".btn-delete-prod").forEach(btn => {
-            btn.onclick = () => {
-                deleteProduct(Number(btn.dataset.id));
-            };
-        });
-    }
-
     pagination.renderControls("inventory-pagination");
 }
 
 function safeSetValue(id, value) {
     const el = document.getElementById(id);
     if (el) el.value = value;
-}
-
-// =============================================================================
-// DIRECT OPENING STOCK WORKFLOW (NO APPROVAL WAIT, DRAFT DELETE SUPPORTED)
-// =============================================================================
-async function renderOpeningStockWorkspace() {
-    const panel = document.getElementById("inv-workflow-panel");
-    if (!panel) return;
-
-    panel.innerHTML = `<div class="p-12 text-center text-slate-400 text-xs font-bold"><i class="fa-solid fa-spinner fa-spin text-xl text-emerald-500 mb-2"></i><div>Opening Stock စာရင်းများ ဆွဲယူနေပါသည်...</div></div>`;
-
-    try {
-        const branchId = state.getBranchId();
-        const [openRes, prodRes] = await Promise.all([
-            api.get("/opening-stock", { branch_id: branchId }),
-            api.get("/products", { branch_id: branchId })
-        ]);
-
-        openingCounts = openRes.data || [];
-        if (Array.isArray(prodRes.data)) {
-            products = prodRes.data.map(p => ({
-                ...p,
-                current_stock: Number(p.current_stock ?? p.quantity ?? p.stock ?? 0)
-            }));
-        }
-
-        const isAllView = state.isAllBranches();
-        const canCreate = state.can("opening.create");
-        const canDelete = state.can("opening.delete");
-
-        const html = `
-            <div class="max-w-6xl mx-auto space-y-4">
-                <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h3 class="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                            <i class="fa-solid fa-clipboard-check text-emerald-500"></i>
-                            <span>ကနဦးစတော့ တိုက်ရိုက်စာရင်းသွင်းစနစ် (Direct Opening Stock)</span>
-                        </h3>
-                        <p class="text-xs text-slate-500 mt-0.5">Approval စောင့်ရန် မလိုဘဲ Cashier အပါအဝင် ဝန်ထမ်းအားလုံး စတော့မှတ်တမ်း မရှိသေးသော ပစ္စည်းများအတွက် ကနဦးလက်ကျန် တိုက်ရိုက်ထည့်သွင်းနိုင်ပါသည်။</p>
-                    </div>
-                    ${!isAllView && canCreate ? `
-                        <button type="button" id="btn-toggle-direct-opening" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-sm transition cursor-pointer flex items-center gap-1.5">
-                            <i class="fa-solid fa-plus"></i>
-                            <span>ကနဦးစတော့ အသစ်သွင်းမည် (Direct Entry)</span>
-                        </button>
-                    ` : ""}
-                </div>
-
-                <!-- Direct Opening Stock Entry Box -->
-                <div id="direct-opening-box" class="hidden"></div>
-
-                <!-- History & Draft Management Table -->
-                <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
-                    <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 font-extrabold text-xs text-slate-700 dark:text-slate-200 flex items-center justify-between">
-                        <span>Opening Stock မှတ်တမ်းများ</span>
-                        <span class="text-[11px] text-slate-400">${openingCounts.length} စောင်</span>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-left border-collapse text-xs">
-                            <thead class="bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-black uppercase">
-                                <tr class="h-10">
-                                    <th class="px-4">ID</th>
-                                    <th class="px-4">ဆိုင်ခွဲ / ဂိုဒေါင်</th>
-                                    <th class="px-4">As Of Date</th>
-                                    <th class="px-4 text-center">ပစ္စည်းအမျိုးအစား</th>
-                                    <th class="px-4 text-right">စုစုပေါင်းအရေအတွက်</th>
-                                    <th class="px-4 text-center">Status</th>
-                                    <th class="px-4">စာရင်းသွင်းသူ</th>
-                                    <th class="px-4 text-center">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-                                ${openingCounts.length === 0 ? `
-                                    <tr><td colspan="8" class="p-8 text-center text-slate-400 font-bold">Opening Stock စာရွက် မရှိသေးပါ</td></tr>
-                                ` : openingCounts.map(oc => `
-                                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 h-11">
-                                        <td class="px-4 font-mono font-bold">#${oc.id}</td>
-                                        <td class="px-4 font-bold">${ui.escapeHtml(oc.branch_name || "")}</td>
-                                        <td class="px-4 font-mono">${ui.escapeHtml(oc.as_of_date)}</td>
-                                        <td class="px-4 text-center font-mono font-bold">${Number(oc.item_count || 0)}</td>
-                                        <td class="px-4 text-right font-mono font-black text-emerald-600 dark:text-emerald-400">${Number(oc.total_quantity || 0).toLocaleString()}</td>
-                                        <td class="px-4 text-center">${ui.statusBadge(oc.status)}</td>
-                                        <td class="px-4 text-[11px] text-slate-500">
-                                            ${ui.escapeHtml(oc.created_by_name || "-")}${oc.decided_by_name && oc.decided_by_name !== oc.created_by_name ? ` / <b>${ui.escapeHtml(oc.decided_by_name)}</b>` : ""}
-                                        </td>
-                                        <td class="px-4 text-center">
-                                            <div class="flex items-center justify-center gap-1.5">
-                                                <button type="button" data-id="${oc.id}" class="btn-view-opening px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-blue-600 dark:text-blue-400 font-bold text-[11px] cursor-pointer transition">
-                                                    ${oc.status === "approved" ? "အသေးစိတ် ကြည့်ရန်" : "ပြင်ဆင် / သိမ်းဆည်းရန်"}
-                                                </button>
-                                                ${canDelete && oc.status !== "approved" ? `
-                                                    <button type="button" data-id="${oc.id}" title="မူကြမ်း ဖျက်သိမ်းမည်" class="btn-delete-opening px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-[11px] cursor-pointer transition">
-                                                        <i class="fa-solid fa-trash-can"></i> ဖျက်မည်
-                                                    </button>
-                                                ` : ""}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                `).join("")}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <div id="opening-editor-box"></div>
-            </div>
-        `;
-
-        panel.innerHTML = html;
-
-        document.getElementById("btn-toggle-direct-opening")?.addEventListener("click", () => {
-            directOpeningQtyMap.clear();
-            renderDirectOpeningForm();
-        });
-
-        panel.querySelectorAll(".btn-view-opening").forEach(btn => {
-            btn.addEventListener("click", () => openOpeningEditor(Number(btn.dataset.id)));
-        });
-
-        panel.querySelectorAll(".btn-delete-opening").forEach(btn => {
-            btn.addEventListener("click", () => deleteOpeningDraft(Number(btn.dataset.id)));
-        });
-
-        if (!isAllView && canCreate && openingCounts.length === 0) {
-            renderDirectOpeningForm();
-        }
-    } catch (err) {
-        panel.innerHTML = `<div class="p-8 text-center text-rose-500 font-bold text-xs">${ui.escapeHtml(err.message)}</div>`;
-    }
-}
-
-function renderDirectOpeningForm() {
-    const box = document.getElementById("direct-opening-box");
-    if (!box) return;
-    box.classList.remove("hidden");
-
-    box.innerHTML = `
-        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-emerald-500/40 overflow-hidden shadow-sm">
-            <div class="p-4 bg-slate-950 text-white flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <div class="text-xs font-extrabold flex items-center gap-2">
-                        <i class="fa-solid fa-bolt text-emerald-400"></i>
-                        <span>ကနဦးစတော့ တိုက်ရိုက်ထည့်သွင်းရန် (Direct Opening Stock Entry)</span>
-                    </div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">စတော့မှတ်တမ်း မရှိသေးသော ပစ္စည်းများအတွက်သာ ကနဦးအရေအတွက် (&gt; 0) ရိုက်ထည့်ပါ</div>
-                </div>
-                <div class="flex items-center gap-2">
-                    <input type="date" id="direct-opening-date" value="${getLocalTodayDate()}"
-                        class="px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-900 border border-slate-700 rounded-xl text-white">
-                    <button type="button" id="btn-save-direct-opening" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer transition flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i>
-                        <span>တိုက်ရိုက်သိမ်းဆည်းမည်</span>
-                    </button>
-                    <button type="button" id="btn-close-direct-opening" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">
-                        ပိတ်မည်
-                    </button>
-                </div>
-            </div>
-
-            <div class="p-3 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-                <div class="relative flex-1 max-w-sm">
-                    <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                    <input type="text" id="direct-opening-search" placeholder="SKU / အမျိုးအစား / ပစ္စည်းအမည် ရှာရန်..."
-                        class="w-full pl-8 pr-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div class="text-[11px] font-bold text-slate-500">
-                    ထည့်သွင်းထားပြီး: <span id="direct-opening-selected-count" class="text-emerald-600 dark:text-emerald-400 font-mono">0</span> မျိုး
-                </div>
-            </div>
-
-            <div class="max-h-[400px] overflow-y-auto">
-                <table class="w-full text-left border-collapse text-xs">
-                    <thead class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black sticky top-0">
-                        <tr class="h-10">
-                            <th class="px-4">SKU / Barcode</th>
-                            <th class="px-4">အမျိုးအစား</th>
-                            <th class="px-4">ပစ္စည်းအမည်</th>
-                            <th class="px-4 text-right">လက်ရှိလက်ကျန်</th>
-                            <th class="px-4 text-right w-44">ကနဦးလက်ကျန် (Opening Qty)</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-                        ${products.length === 0 ? `
-                            <tr><td colspan="5" class="p-8 text-center text-slate-400 font-bold">ပစ္စည်းစာရင်း မရှိသေးပါ</td></tr>
-                        ` : products.map(p => {
-                            const val = directOpeningQtyMap.get(Number(p.id)) ?? 0;
-                            const curStock = Number(p.current_stock ?? 0);
-                            const searchHay = `${p.sku || ""} ${p.barcode || ""} ${p.category || ""} ${p.item_name || ""} ${p.color || ""}`.toLowerCase();
-                            return `
-                                <tr class="h-10 hover:bg-slate-50 dark:hover:bg-slate-800/40" data-search="${ui.escapeHtml(searchHay)}">
-                                    <td class="px-4 font-mono text-slate-500">${ui.escapeHtml(p.sku || p.barcode || "-")}</td>
-                                    <td class="px-4 font-bold text-emerald-600 dark:text-emerald-400">${ui.escapeHtml(p.category)}</td>
-                                    <td class="px-4 font-extrabold text-slate-900 dark:text-white">${ui.escapeHtml(p.item_name)} <span class="text-slate-400 font-normal">${ui.escapeHtml(p.color || "")}</span></td>
-                                    <td class="px-4 text-right font-mono font-bold ${curStock > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}">${curStock.toLocaleString()}</td>
-                                    <td class="px-4 text-right">
-                                        <input type="number" step="any" min="0" data-pid="${p.id}" value="${val > 0 ? val : ""}" placeholder="0"
-                                            class="direct-opening-qty-input w-28 px-2.5 py-1 text-right font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                                    </td>
-                                </tr>
-                            `;
-                        }).join("")}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    `;
-
-    document.getElementById("direct-opening-search")?.addEventListener("input", (e) => {
-        const kw = e.target.value.trim().toLowerCase();
-        box.querySelectorAll("tbody tr[data-search]").forEach(tr => {
-            const hay = tr.dataset.search || "";
-            tr.classList.toggle("hidden", kw !== "" && !hay.includes(kw));
-        });
-    });
-
-    box.querySelectorAll(".direct-opening-qty-input").forEach(inp => {
-        inp.addEventListener("input", () => {
-            const pid = Number(inp.dataset.pid);
-            const qty = parseAnyNumber(inp.value, false);
-            if (qty > 0) {
-                directOpeningQtyMap.set(pid, qty);
-            } else {
-                directOpeningQtyMap.delete(pid);
-            }
-            const countEl = document.getElementById("direct-opening-selected-count");
-            if (countEl) {
-                countEl.textContent = String(Array.from(directOpeningQtyMap.values()).filter(v => v > 0).length);
-            }
-        });
-    });
-
-    document.getElementById("btn-close-direct-opening")?.addEventListener("click", () => {
-        box.classList.add("hidden");
-    });
-
-    document.getElementById("btn-save-direct-opening")?.addEventListener("click", submitDirectOpening);
-}
-
-async function submitDirectOpening() {
-    let branchId;
-    try {
-        branchId = state.requireWriteBranchId();
-    } catch (err) {
-        return ui.toast.warning(err.message);
-    }
-
-    const items = Array.from(directOpeningQtyMap.entries())
-        .map(([product_id, quantity]) => ({ product_id, quantity }))
-        .filter(it => it.quantity > 0);
-
-    if (items.length === 0) {
-        return ui.toast.warning("အနည်းဆုံး ပစ္စည်း (၁) မျိုးတွင် ကနဦးလက်ကျန် (> 0) ထည့်သွင်းပေးပါ");
-    }
-
-    const asOfDate = document.getElementById("direct-opening-date")?.value || getLocalTodayDate();
-    const confirmed = await ui.confirm(
-        `ပစ္စည်း (${items.length}) မျိုး၏ ကနဦးစတော့ကို စတော့လက်ကျန်နှင့် Movement Ledger ထဲသို့ တိုက်ရိုက်သိမ်းဆည်းမည်မှာ သေချာပါသလား?`,
-        "warning"
-    );
-    if (!confirmed) return;
-
-    const btn = document.getElementById("btn-save-direct-opening");
-    if (btn) btn.disabled = true;
-
-    try {
-        const res = await api.post("/opening-stock/direct", {
-            branch_id: branchId,
-            as_of_date: asOfDate,
-            items
-        });
-        directOpeningQtyMap.clear();
-        ui.toast.success(res.data?.message || "ကနဦးစတော့ တိုက်ရိုက်သိမ်းဆည်းပြီးပါပြီ");
-        await loadInventory();
-        await loadOpeningStatusBadge();
-        await renderOpeningStockWorkspace();
-    } catch (err) {
-        ui.toast.error(err.message);
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
-async function openOpeningEditor(countId) {
-    const box = document.getElementById("opening-editor-box");
-    if (!box) return;
-
-    box.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs font-bold"><i class="fa-solid fa-spinner fa-spin mr-2"></i>ဖွင့်လှစ်နေပါသည်...</div>`;
-
-    try {
-        const res = await api.get(`/opening-stock/${countId}`);
-        activeOpeningDetail = res.data;
-        openingDraftMap.clear();
-
-        (activeOpeningDetail.items || []).forEach(it => {
-            openingDraftMap.set(Number(it.product_id), Number(it.quantity || 0));
-        });
-
-        const isEditable = activeOpeningDetail.status !== "approved" && state.can("opening.create");
-        const canDelete = activeOpeningDetail.status !== "approved" && state.can("opening.delete");
-
-        const displayRows = isEditable
-            ? products.map(p => ({ ...p, savedQty: openingDraftMap.get(Number(p.id)) ?? 0 }))
-            : (activeOpeningDetail.items || []).map(it => ({
-                id: it.product_id,
-                sku: it.sku,
-                category: it.category || "-",
-                item_name: it.item_name || `Product #${it.product_id}`,
-                size: it.size || "ထည်",
-                savedQty: Number(it.quantity || 0)
-            }));
-
-        box.innerHTML = `
-            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
-                <div class="p-4 bg-slate-950 text-white flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <div class="text-xs font-extrabold flex items-center gap-2">
-                            <span>Opening Stock #${activeOpeningDetail.id} — ${ui.escapeHtml(activeOpeningDetail.branch_name)}</span>
-                            ${ui.statusBadge(activeOpeningDetail.status)}
-                        </div>
-                        <div class="text-[11px] text-slate-400 mt-0.5">As of Date: ${ui.escapeHtml(activeOpeningDetail.as_of_date)}</div>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        ${isEditable ? `
-                            <button type="button" id="btn-save-opening-items" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs cursor-pointer transition">
-                                <i class="fa-solid fa-floppy-disk mr-1"></i>မူကြမ်း သိမ်းမည်
-                            </button>
-                            <button type="button" id="btn-confirm-opening-count" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs cursor-pointer transition">
-                                <i class="fa-solid fa-check-double mr-1"></i>စတော့ထဲသို့ တိုက်ရိုက်သိမ်းဆည်းမည်
-                            </button>
-                        ` : ""}
-                        ${canDelete ? `
-                            <button type="button" id="btn-editor-delete-opening" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs cursor-pointer transition">
-                                <i class="fa-solid fa-trash-can mr-1"></i>မူကြမ်း ဖျက်မည်
-                            </button>
-                        ` : ""}
-                    </div>
-                </div>
-                <div class="max-h-[420px] overflow-y-auto">
-                    <table class="w-full text-left border-collapse text-xs">
-                        <thead class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black sticky top-0">
-                            <tr class="h-10">
-                                <th class="px-4">SKU</th>
-                                <th class="px-4">အမျိုးအစား</th>
-                                <th class="px-4">ပစ္စည်းအမည်</th>
-                                <th class="px-4">ယူနစ်</th>
-                                <th class="px-4 text-right w-44">ကနဦးလက်ကျန် (Opening Qty)</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-                            ${displayRows.length === 0 ? `
-                                <tr><td colspan="5" class="p-8 text-center text-slate-400 font-bold">ပစ္စည်းစာရင်း မရှိပါ</td></tr>
-                            ` : displayRows.map(p => `
-                                <tr class="h-10 hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                    <td class="px-4 font-mono text-slate-500">${ui.escapeHtml(p.sku || "-")}</td>
-                                    <td class="px-4 font-bold text-emerald-600 dark:text-emerald-400">${ui.escapeHtml(p.category)}</td>
-                                    <td class="px-4 font-extrabold text-slate-900 dark:text-white">${ui.escapeHtml(p.item_name)}</td>
-                                    <td class="px-4 font-mono">${ui.escapeHtml(p.size || "ထည်")}</td>
-                                    <td class="px-4 text-right">
-                                        ${isEditable ? `
-                                            <input type="number" step="any" min="0" data-pid="${p.id}" value="${p.savedQty}"
-                                                class="opening-qty-input w-28 px-2.5 py-1 text-right font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                                        ` : `<span class="font-mono font-black">${Number(p.savedQty).toLocaleString()}</span>`}
-                                    </td>
-                                </tr>
-                            `).join("")}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        `;
-
-        document.getElementById("btn-save-opening-items")?.addEventListener("click", () => saveOpeningItems(countId, false));
-        document.getElementById("btn-confirm-opening-count")?.addEventListener("click", () => saveOpeningItems(countId, true));
-        document.getElementById("btn-editor-delete-opening")?.addEventListener("click", () => deleteOpeningDraft(countId));
-    } catch (err) {
-        box.innerHTML = `<div class="p-4 text-rose-500 font-bold text-xs">${ui.escapeHtml(err.message)}</div>`;
-    }
-}
-
-async function saveOpeningItems(countId, andConfirm = false) {
-    const inputs = Array.from(document.querySelectorAll(".opening-qty-input"));
-    const items = inputs
-        .map(inp => ({
-            product_id: Number(inp.dataset.pid),
-            quantity: parseAnyNumber(inp.value, false)
-        }))
-        .filter(it => it.quantity > 0);
-
-    if (items.length === 0) {
-        return ui.toast.warning("အနည်းဆုံး ပစ္စည်း (၁) မျိုးတွင် ကနဦးလက်ကျန် (> 0) ထည့်သွင်းပေးပါ");
-    }
-
-    try {
-        await api.put(`/opening-stock/${countId}/items`, { items });
-        if (andConfirm) {
-            await api.post(`/opening-stock/${countId}/confirm`, {});
-            ui.toast.success("Opening Stock စတော့လက်ကျန်နှင့် Movement Ledger ထဲသို့ တိုက်ရိုက်သိမ်းဆည်းပြီးပါပြီ");
-            await loadInventory();
-        } else {
-            ui.toast.success("Opening Stock မူကြမ်း သိမ်းဆည်းပြီးပါပြီ");
-        }
-        await loadOpeningStatusBadge();
-        await renderOpeningStockWorkspace();
-    } catch (err) {
-        ui.toast.error(err.message);
-    }
-}
-
-async function deleteOpeningDraft(countId) {
-    const confirmed = await ui.confirm(`Opening Stock မူကြမ်း #${countId} အား အပြီးတိုင် ဖျက်သိမ်းမည်မှာ သေချာပါသလား?`, "error");
-    if (!confirmed) return;
-
-    try {
-        const res = await api.delete(`/opening-stock/${countId}`);
-        ui.toast.success(res.data?.message || "Opening Stock မူကြမ်း ဖျက်သိမ်းပြီးပါပြီ");
-        await loadOpeningStatusBadge();
-        await renderOpeningStockWorkspace();
-    } catch (err) {
-        ui.toast.error(err.message);
-    }
 }
 
 // =============================================================================
@@ -914,7 +330,7 @@ async function renderAdjustmentsWorkspace() {
         const branchId = state.getBranchId();
         const [adjRes, prodRes] = await Promise.all([
             api.get("/adjustments", { branch_id: branchId }),
-            api.get("/products", { branch_id: branchId })
+            api.get("/products", { branch_id: branchId, shop_category: "stock" })
         ]);
 
         adjustmentsList = adjRes.data || [];
@@ -928,7 +344,7 @@ async function renderAdjustmentsWorkspace() {
         const isAllView = state.isAllBranches();
         const canApprove = state.can("adjustment.approve");
 
-        const html = `
+        let html = `
             <div class="max-w-6xl mx-auto space-y-4">
                 <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1335,23 +751,6 @@ async function submitStockTransfer(e) {
     }
 }
 
-async function deleteProduct(id) {
-    if (!state.canManageCatalog()) {
-        return ui.toast.error("ပစ္စည်းဖျက်သိမ်းခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်။");
-    }
-
-    const confirmed = await ui.confirm("ဤအထည်ကို စာရင်းမှ ပိတ်သိမ်း (Soft Delete) ရန် သေချာပါသလား?", "error");
-    if (!confirmed) return;
-
-    try {
-        await api.delete(`/products/${id}`);
-        ui.toast.success("ပစ္စည်းစာရင်းမှ ပိတ်သိမ်းပြီးပါပြီ။");
-        await loadInventory();
-    } catch (err) {
-        ui.toast.error("ဖျက်၍မရပါ: " + err.message);
-    }
-}
-
 // =============================================================================
 // WASTE MODAL LOGIC
 // =============================================================================
@@ -1417,135 +816,6 @@ async function submitWaste(e) {
     }
 }
 
-// =============================================================================
-// PRODUCT MASTER MODAL (Auto SKU/Barcode + Opening Stock on Create Only)
-// =============================================================================
-function openProductModal(prod = null) {
-    if (!state.canManageCatalog()) {
-        return ui.toast.error("ပစ္စည်း Master အချက်အလက် ပြင်ဆင်ခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်။");
-    }
-
-    const modal = document.getElementById("product-modal");
-    const title = document.getElementById("product-modal-title");
-    const stockInput = document.getElementById("prod-stock");
-    const stockLabel = document.getElementById("lbl-prod-stock");
-    const stockHint = document.getElementById("prod-stock-hint");
-    document.getElementById("product-form")?.reset();
-
-    const isAllView = state.isAllBranches();
-    const allowOpeningOnCreate = !prod && !isAllView;
-
-    if (stockInput) {
-        if (allowOpeningOnCreate) {
-            stockInput.disabled = false;
-            stockInput.readOnly = false;
-            stockInput.classList.remove("opacity-50", "cursor-not-allowed", "bg-slate-100", "dark:bg-slate-900", "text-slate-500");
-            stockInput.classList.add("bg-slate-50", "dark:bg-slate-950", "text-emerald-600", "dark:text-emerald-400");
-        } else {
-            stockInput.disabled = true;
-            stockInput.readOnly = true;
-            stockInput.classList.remove("bg-slate-50", "dark:bg-slate-950", "text-emerald-600", "dark:text-emerald-400");
-            stockInput.classList.add("opacity-50", "cursor-not-allowed", "bg-slate-100", "dark:bg-slate-900", "text-slate-500");
-        }
-    }
-
-    if (prod) {
-        if (title) title.textContent = "ပစ္စည်း Master အချက်အလက် ပြင်ဆင်မည် (စတော့မပါ)";
-        if (stockLabel) stockLabel.textContent = "လက်ရှိလက်ကျန် (View-Only)";
-        if (stockHint) {
-            stockHint.innerHTML = `<i class="fa-solid fa-lock mr-1 text-amber-500"></i> စတော့လက်ကျန်ကို ဤဖောင်မှ တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။ <b>စတော့ရေတွက်/ပြင်ဆင်ချက် (Adjustment)</b> စနစ်ကို အသုံးပြုပါ။`;
-        }
-
-        safeSetValue("prod-id", prod.id);
-        safeSetValue("prod-sku", prod.sku || "");
-        safeSetValue("prod-barcode", prod.barcode || "");
-        safeSetValue("prod-category", prod.category || "");
-        safeSetValue("prod-name", prod.item_name || "");
-        safeSetValue("prod-pattern", prod.pattern || "");
-        safeSetValue("prod-color", prod.color || "");
-        safeSetValue("prod-size", prod.size || "ထည်");
-        safeSetValue("prod-cost", prod.cost_price || 0);
-        safeSetValue("prod-retail", prod.retail_price || 0);
-        safeSetValue("prod-wholesale", prod.wholesale_price || 0);
-        safeSetValue("prod-alert-qty", prod.alert_quantity ?? 5);
-        safeSetValue("prod-stock", prod.current_stock ?? 0);
-    } else {
-        if (title) title.textContent = "ပစ္စည်း Master အသစ် ဖန်တီးမည်";
-        if (stockLabel) {
-            stockLabel.textContent = allowOpeningOnCreate
-                ? `ကနဦးလက်ကျန် (${state.currentBranch?.name || "Opening Stock"})`
-                : "ကနဦးလက်ကျန် (ဆိုင်/ဂိုဒေါင် ရွေးမှ ထည့်နိုင်သည်)";
-        }
-        if (stockHint) {
-            stockHint.innerHTML = allowOpeningOnCreate
-                ? `<i class="fa-solid fa-wand-magic-sparkles mr-1 text-emerald-500"></i> SKU / Barcode အလွတ်ထားပါက Auto (<b>SLK-0001</b> Code-128) ထုတ်ပေးပါမည်။ ကနဦးလက်ကျန် (> 0) ထည့်ပါက <b>${ui.escapeHtml(state.currentBranch?.name || "")}</b> ထဲသို့ တစ်ခါတည်း ထည့်သွင်းပေးပါမည်။`
-                : `<i class="fa-solid fa-info-circle mr-1 text-amber-500"></i> ALL View တွင် ပစ္စည်း Master အသစ်သာ ဖန်တီးနိုင်ပါသည်။ ကနဦးစတော့ပါ တစ်ခါတည်း ထည့်လိုပါက အပေါ်ညာဘက်တွင် ဆိုင်ခွဲ/ဂိုဒေါင် တစ်ခုကို ရွေးချယ်ပါ။`;
-        }
-
-        safeSetValue("prod-id", "");
-        safeSetValue("prod-size", "ထည်");
-        safeSetValue("prod-cost", 0);
-        safeSetValue("prod-retail", 0);
-        safeSetValue("prod-wholesale", 0);
-        safeSetValue("prod-alert-qty", 5);
-        safeSetValue("prod-stock", 0);
-    }
-
-    modal?.classList.remove("hidden");
-    document.getElementById("prod-name")?.focus();
-}
-
-async function submitProduct(e) {
-    e.preventDefault();
-    if (!state.canManageCatalog()) {
-        return ui.toast.error("ခွင့်ပြုချက် မရှိပါ။");
-    }
-
-    const btn = document.getElementById("btn-submit-product");
-    if (btn) btn.disabled = true;
-
-    const prodId = document.getElementById("prod-id")?.value;
-    const alertQty = parseAnyNumber(document.getElementById("prod-alert-qty")?.value, false);
-
-    const payload = {
-        sku: document.getElementById("prod-sku")?.value.trim() || null,
-        barcode: document.getElementById("prod-barcode")?.value.trim() || null,
-        category: document.getElementById("prod-category")?.value.trim(),
-        item_name: document.getElementById("prod-name")?.value.trim(),
-        pattern: document.getElementById("prod-pattern")?.value.trim() || null,
-        color: document.getElementById("prod-color")?.value.trim() || null,
-        size: document.getElementById("prod-size")?.value.trim() || "ထည်",
-        cost_price: parseAnyNumber(document.getElementById("prod-cost")?.value, true),
-        retail_price: parseAnyNumber(document.getElementById("prod-retail")?.value, true),
-        wholesale_price: parseAnyNumber(document.getElementById("prod-wholesale")?.value, true),
-        alert_quantity: alertQty
-    };
-
-    try {
-        if (prodId) {
-            const res = await api.put(`/products/${prodId}`, payload);
-            ui.toast.success(res.data?.message || "ပစ္စည်း Master အချက်အလက် ပြင်ဆင်ပြီးပါပြီ။");
-        } else {
-            if (!state.isAllBranches()) {
-                const openingQty = parseAnyNumber(document.getElementById("prod-stock")?.value, false);
-                if (openingQty > 0) {
-                    payload.opening_stock = openingQty;
-                    payload.branch_id = state.requireWriteBranchId();
-                }
-            }
-            const res = await api.post("/products", payload);
-            ui.toast.success(res.data?.message || "ပစ္စည်း Master အသစ် မှတ်ပုံတင်ပြီးပါပြီ။");
-        }
-        document.getElementById("product-modal")?.classList.add("hidden");
-        await loadInventory();
-        await loadOpeningStatusBadge();
-    } catch (err) {
-        ui.toast.error("သိမ်းဆည်း၍မရပါ: " + err.message);
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-}
-
 function exportToCSV() {
     const dataToExport = currentFilteredProducts.length > 0 ? currentFilteredProducts : products;
     if (dataToExport.length === 0) {
@@ -1581,75 +851,4 @@ function exportToCSV() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-}
-
-function triggerImport() {
-    if (!state.canManageCatalog()) {
-        return ui.toast.error("CSV သွင်းယူခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်။");
-    }
-
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".csv";
-    input.onchange = async e => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = async (event) => {
-            const text = event.target.result;
-            await processImport(text);
-        };
-        reader.readAsText(file);
-    };
-    input.click();
-}
-
-async function processImport(csvText) {
-    const lines = String(csvText || "").split(/\r?\n/).filter(line => line.trim() !== "");
-    if (lines.length <= 1) {
-        return ui.toast.warning("CSV ဖိုင်ထဲတွင် အချက်အလက် မရှိပါ။");
-    }
-
-    const bulkItems = [];
-    for (let i = 1; i < lines.length; i++) {
-        const row = parseCsvLine(lines[i]);
-        if (row.length < 4) continue;
-
-        const itemName = row[3] || "";
-        if (!itemName) continue;
-
-        bulkItems.push({
-            sku: row[0] || null,
-            barcode: row[1] || null,
-            category: row[2] || "အထွေထွေ",
-            item_name: itemName,
-            pattern: row[4] || null,
-            color: row[5] || null,
-            size: row[6] || "ထည်",
-            cost_price: parseAnyNumber(row[7], true),
-            retail_price: parseAnyNumber(row[8], true),
-            wholesale_price: parseAnyNumber(row[9] || row[8], true),
-            quantity: row[10] !== undefined && row[10] !== "" ? parseAnyNumber(row[10], false) : 0
-        });
-    }
-
-    if (bulkItems.length === 0) {
-        return ui.toast.warning("သွင်းယူနိုင်သော ပစ္စည်းအချက်အလက် မတွေ့ပါ။");
-    }
-
-    const payload = { items: bulkItems };
-    if (!state.isAllBranches()) {
-        payload.branch_id = state.requireWriteBranchId();
-    }
-
-    try {
-        ui.toast.info(`ပစ္စည်း (${bulkItems.length}) မျိုး သွင်းယူနေပါသည်...`);
-        const res = await api.post("/products/bulk", payload);
-        const data = res?.data || res;
-        ui.toast.success(data?.message || `ပစ္စည်း (${bulkItems.length}) မျိုး သွင်းယူပြီးပါပြီ။`);
-        await loadInventory();
-        await loadOpeningStatusBadge();
-    } catch (err) {
-        ui.toast.error("CSV သွင်းယူမှု မအောင်မြင်ပါ: " + err.message);
-    }
 }

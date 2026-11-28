@@ -1,7 +1,8 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/inventory.js
-// GARMENT STOCK BALANCES, CONTROLS (TRANSFER & WASTE) & STOCK ADJUSTMENT WORKFLOW
-// Version: 4.3.0 (Dedicated Garment Stock, No Opening Tabs, Auto SKU Barcode Print)
+// GARMENT & WAREHOUSE STOCK BALANCES, CONTROLS (TRANSFER & WASTE),
+// STOCK ADJUSTMENT WORKFLOW & MAIN WAREHOUSE DIRECT STOCK-IN / BULK IMPORT
+// Version: 4.3.3 (Main Warehouse Stock+Yarn Unified View, Add New & Import CSV)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -15,6 +16,8 @@ let currentFilteredProducts = [];
 let branchesList = [];
 let activeTab = "balances"; // 'balances' | 'adjustments'
 let adjustmentsList = [];
+let parsedWhImportRows = [];
+let outsideClickBound = false;
 
 const pagination = new PaginationController({
     pageSize: 15,
@@ -33,11 +36,88 @@ function parseAnyNumber(val, isInteger = true) {
     return isInteger ? Math.round(num) : Math.round(num * 1000) / 1000;
 }
 
+function cleanOptionalCode(val) {
+    const s = String(val ?? "").trim();
+    return (!s || s === "-") ? null : s;
+}
+
+function parseCsvLine(line) {
+    const result = [];
+    let current = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === "," && !inQuotes) {
+            result.push(current.trim());
+            current = "";
+        } else {
+            current += ch;
+        }
+    }
+    result.push(current.trim());
+    return result;
+}
+
+function setWhSelectUnitValue(unitVal) {
+    const sel = document.getElementById("wh-size");
+    if (!sel) return;
+    const clean = String(unitVal || "ထည်").trim() || "ထည်";
+    if (sel.tagName === "SELECT" && !Array.from(sel.options).some(o => o.value === clean)) {
+        sel.add(new Option(clean, clean));
+    }
+    sel.value = clean;
+}
+
+function canUseWarehouseStockIn() {
+    return state.isWarehouse() && (state.isAdmin() || state.isBranchManager());
+}
+
 export async function initInventory() {
     activeTab = "balances";
+    setupWarehouseControls();
     bindEvents();
     await loadBranches();
     await loadInventory();
+}
+
+function setupWarehouseControls() {
+    const isWh = state.isWarehouse();
+    const canWriteWh = canUseWarehouseStockIn();
+
+    const shopCatWrap = document.getElementById("inv-shop-cat-wrap");
+    const importBtn = document.getElementById("btn-import-wh-csv");
+    const addBtn = document.getElementById("btn-add-wh-stock");
+    const divider = document.getElementById("wh-action-divider");
+    const hintEl = document.getElementById("inv-tab-status-hint");
+    const searchInput = document.getElementById("inv-search");
+
+    if (isWh) {
+        shopCatWrap?.classList.remove("hidden");
+        if (hintEl) hintEl.innerHTML = `<span class="text-sky-600 dark:text-sky-400 font-bold">Main Warehouse — အထည် (Stock) နှင့် ချည် (Yarn) လက်ကျန်စာရင်းများ</span>`;
+        if (searchInput) searchInput.placeholder = "ကုတ် / Barcode / အထည် / ချည်အမည် / အဆင် ရှာဖွေရန်...";
+    } else {
+        shopCatWrap?.classList.add("hidden");
+        if (hintEl) hintEl.innerHTML = `<span>အထည်လက်ကျန် စာရင်းများ</span>`;
+        if (searchInput) searchInput.placeholder = "ကုတ် / Barcode / အထည်အမည် / အဆင် ရှာဖွေရန်...";
+    }
+
+    if (canWriteWh) {
+        importBtn?.classList.remove("hidden");
+        addBtn?.classList.remove("hidden");
+        divider?.classList.remove("hidden");
+    } else {
+        importBtn?.classList.add("hidden");
+        addBtn?.classList.add("hidden");
+        divider?.classList.add("hidden");
+    }
 }
 
 function bindEvents() {
@@ -53,7 +133,9 @@ function bindEvents() {
             icon?.classList.add("fa-spin");
             await loadInventory();
             setTimeout(() => icon?.classList.remove("fa-spin"), 400);
-            ui.toast.info("အထည်လက်ကျန် စာရင်းများ အသစ်ဆွဲယူပြီးပါပြီ");
+            ui.toast.info(state.isWarehouse()
+                ? "Main Warehouse စတော့စာရင်းများ အသစ်ဆွဲယူပြီးပါပြီ"
+                : "အထည်လက်ကျန် စာရင်းများ အသစ်ဆွဲယူပြီးပါပြီ");
         });
     }
 
@@ -67,8 +149,89 @@ function bindEvents() {
     });
     document.getElementById("transfer-form")?.addEventListener("submit", submitStockTransfer);
 
+    document.getElementById("inv-shop-cat-filter")?.addEventListener("change", () => {
+        populateCategoryFilter();
+        filterAndRender();
+    });
     document.getElementById("inv-category-filter")?.addEventListener("change", filterAndRender);
     document.getElementById("inv-search")?.addEventListener("input", filterAndRender);
+
+    // Main Warehouse: Add New Modal Events
+    document.getElementById("btn-add-wh-stock")?.addEventListener("click", openWhStockInModal);
+    document.getElementById("btn-close-wh-modal")?.addEventListener("click", closeWhStockInModal);
+    document.getElementById("btn-cancel-wh-modal")?.addEventListener("click", closeWhStockInModal);
+    document.getElementById("wh-stock-in-form")?.addEventListener("submit", submitWhStockIn);
+
+    const whAutoInput = document.getElementById("wh-prod-autocomplete");
+    const whClearAutoBtn = document.getElementById("btn-clear-wh-autocomplete");
+    whAutoInput?.addEventListener("input", () => {
+        if (!whAutoInput.value.trim() && document.getElementById("wh-product-id")?.value) {
+            clearWhAutocompleteSelection();
+        }
+        renderWhAutocompleteSuggestions();
+    });
+    whAutoInput?.addEventListener("focus", renderWhAutocompleteSuggestions);
+    whAutoInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            const kw = whAutoInput.value.trim().toLowerCase();
+            if (!kw) return;
+            const exact = products.find(p =>
+                (p.barcode && String(p.barcode).toLowerCase() === kw) ||
+                (p.sku && String(p.sku).toLowerCase() === kw)
+            );
+            if (exact) {
+                e.preventDefault();
+                selectWhAutocompleteProduct(exact);
+            }
+        }
+    });
+    whClearAutoBtn?.addEventListener("click", clearWhAutocompleteSelection);
+
+    document.getElementById("wh-shop-category")?.addEventListener("change", (e) => {
+        const val = e.target.value;
+        const sizeEl = document.getElementById("wh-size");
+        if (sizeEl && (!sizeEl.value || sizeEl.value === "ထည်" || sizeEl.value === "ပေါင်")) {
+            setWhSelectUnitValue(val === "yarn" ? "ပေါင်" : "ထည်");
+        }
+    });
+
+    // Main Warehouse: Import CSV Modal Events
+    document.getElementById("btn-import-wh-csv")?.addEventListener("click", openWhImportModal);
+    document.getElementById("btn-close-wh-import-modal")?.addEventListener("click", closeWhImportModal);
+    document.getElementById("btn-cancel-wh-import-modal")?.addEventListener("click", closeWhImportModal);
+    document.getElementById("btn-download-wh-template")?.addEventListener("click", downloadWhCsvTemplate);
+    document.getElementById("btn-start-wh-import-csv")?.addEventListener("click", submitWhBulkImport);
+
+    const whDropZone = document.getElementById("wh-drop-zone");
+    const whFileInput = document.getElementById("wh-file-input");
+
+    whDropZone?.addEventListener("click", () => whFileInput?.click());
+    whDropZone?.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        whDropZone.classList.add("border-emerald-500", "bg-emerald-50/20");
+    });
+    whDropZone?.addEventListener("dragleave", () => {
+        whDropZone.classList.remove("border-emerald-500", "bg-emerald-50/20");
+    });
+    whDropZone?.addEventListener("drop", (e) => {
+        e.preventDefault();
+        whDropZone.classList.remove("border-emerald-500", "bg-emerald-50/20");
+        const file = e.dataTransfer.files[0];
+        if (file) processWhCsvFile(file);
+    });
+    whFileInput?.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (file) processWhCsvFile(file);
+    });
+
+    if (!outsideClickBound) {
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest("#wh-prod-autocomplete-wrap")) {
+                document.getElementById("wh-autocomplete-list")?.classList.add("hidden");
+            }
+        });
+        outsideClickBound = true;
+    }
 }
 
 function switchInventoryTab(tabName) {
@@ -84,7 +247,11 @@ function switchInventoryTab(tabName) {
     if (tabName === "balances") {
         if (btnBalances) btnBalances.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5";
         if (btnAdjustments) btnAdjustments.className = "px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5";
-        if (hintEl) hintEl.innerHTML = `<span>အထည်လက်ကျန် စာရင်းများ</span>`;
+        if (hintEl) {
+            hintEl.innerHTML = state.isWarehouse()
+                ? `<span class="text-sky-600 dark:text-sky-400 font-bold">Main Warehouse — အထည် (Stock) နှင့် ချည် (Yarn) လက်ကျန်စာရင်းများ</span>`
+                : `<span>အထည်လက်ကျန် စာရင်းများ</span>`;
+        }
 
         toolbarEl?.classList.remove("hidden");
         tableWrapper?.classList.remove("hidden");
@@ -119,24 +286,29 @@ async function loadBranches() {
 
 async function loadInventory() {
     const tbody = document.getElementById("inv-table-body");
+    const isWh = state.isWarehouse();
+
     if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="13" class="p-16 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-emerald-500 text-2xl mb-3"></i><div class="font-bold text-xs">အထည်လက်ကျန် စာရင်းများ ဆွဲယူနေပါသည်...</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="13" class="p-16 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-emerald-500 text-2xl mb-3"></i><div class="font-bold text-xs">${isWh ? "Main Warehouse စတော့စာရင်းများ" : "အထည်လက်ကျန် စာရင်းများ"} ဆွဲယူနေပါသည်...</div></td></tr>`;
     }
 
     try {
         const branchId = state.getBranchId();
-        // Strictly fetch garments only (shop_category = 'stock')
-        const res = await api.get("/products", { branch_id: branchId, shop_category: "stock" });
+        const params = isWh ? { branch_id: branchId } : { branch_id: branchId, shop_category: "stock" };
+        const res = await api.get("/products", params);
+
         products = (res.data || []).map(p => {
             const stockVal = Number(p.current_stock ?? p.quantity ?? p.stock ?? 0);
             return {
                 ...p,
+                shop_category: p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock"),
                 current_stock: stockVal,
                 quantity: stockVal
             };
         });
 
         populateCategoryFilter();
+        populateWhCategorySuggestions();
         updateInventoryKPIs();
         filterAndRender();
     } catch (err) {
@@ -150,8 +322,16 @@ function populateCategoryFilter() {
     const select = document.getElementById("inv-category-filter");
     if (!select) return;
     const current = select.value;
-    const cats = [...new Set(products.map(p => p.category).filter(Boolean))];
-    select.innerHTML = `<option value="">အမျိုးအစား အားလုံး (${products.length})</option>`;
+    const shopCat = state.isWarehouse()
+        ? (document.getElementById("inv-shop-cat-filter")?.value || "")
+        : "";
+
+    const scoped = shopCat
+        ? products.filter(p => String(p.shop_category || "").toLowerCase() === shopCat.toLowerCase())
+        : products;
+
+    const cats = [...new Set(scoped.map(p => p.category).filter(Boolean))];
+    select.innerHTML = `<option value="">အမျိုးအစား အားလုံး (${scoped.length})</option>`;
     cats.forEach(c => {
         const opt = document.createElement("option");
         opt.value = c;
@@ -161,29 +341,46 @@ function populateCategoryFilter() {
     if (cats.includes(current)) select.value = current;
 }
 
+function populateWhCategorySuggestions() {
+    const datalist = document.getElementById("wh-category-suggestions");
+    if (!datalist) return;
+    const defaults = ["ပုဆိုး", "လုံချည်", "အင်္ကျီ", "ပိတ်စ", "ပိုးထည်", "ချည်"];
+    const dynamic = products.map(p => (p.category || "").trim()).filter(Boolean);
+    const allCats = [...new Set([...defaults, ...dynamic])];
+    datalist.innerHTML = allCats.map(c => `<option value="${ui.escapeHtml(c)}">`).join("");
+}
+
 function updateInventoryKPIs() {
     const canViewCost = state.canViewCost();
+    const isWh = state.isWarehouse();
     const totalTypes = products.length;
-    const totalPieces = products.reduce((sum, p) => sum + Number(p.current_stock || 0), 0);
+    const totalPieces = Math.round(products.reduce((sum, p) => sum + Number(p.current_stock || 0), 0) * 1000) / 1000;
     const totalCostValue = canViewCost
         ? products.reduce((sum, p) => sum + Math.round(Number(p.current_stock || 0) * Number(p.cost_price || 0)), 0)
         : 0;
-    const lowStockCount = products.filter(p => Number(p.current_stock || 0) <= Number(p.alert_quantity || 5)).length;
+    const lowStockCount = products.filter(p => {
+        const threshold = Number(p.alert_quantity ?? (p.shop_category === "yarn" ? 10 : 5));
+        return Number(p.current_stock || 0) <= threshold;
+    }).length;
 
-    setKPI(1, "Garment Types", totalTypes, "fa-tags", "blue");
-    setKPI(2, "Stock Balances", totalPieces, "fa-shirt", "emerald");
+    setKPI(1, isWh ? "Warehouse Items" : "Garment Types", totalTypes, isWh ? "fa-warehouse" : "fa-tags", "blue");
+    setKPI(2, "Stock Balances", totalPieces, isWh ? "fa-boxes-stacked" : "fa-shirt", "emerald");
     setKPI(3, "Stock Value", canViewCost ? totalCostValue : "-", "fa-vault", "amber");
     setKPI(4, "Low Stock", lowStockCount, "fa-triangle-exclamation", "rose");
 }
 
 function filterAndRender() {
+    const shopCat = state.isWarehouse()
+        ? (document.getElementById("inv-shop-cat-filter")?.value || "")
+        : "";
     const cat = document.getElementById("inv-category-filter")?.value || "";
     const kw = (document.getElementById("inv-search")?.value || "").trim().toLowerCase();
 
     currentFilteredProducts = products.filter(p => {
+        if (shopCat && String(p.shop_category || "").toLowerCase() !== shopCat.toLowerCase()) return false;
         if (cat && p.category !== cat) return false;
         if (!kw) return true;
-        const hay = `${p.sku || ""} ${p.barcode || ""} ${p.category || ""} ${p.item_name || ""} ${p.pattern || ""} ${p.color || ""}`.toLowerCase();
+        const hay = `${p.sku || ""} ${p.barcode || ""} ${p.category || ""} ${p.item_name || ""} ${p.pattern || ""} ${p.color || ""} ${p.size || ""}`.toLowerCase();
         return hay.includes(kw);
     });
 
@@ -196,12 +393,18 @@ function renderTable() {
     if (!tbody) return;
     tbody.innerHTML = "";
 
+    const isWh = state.isWarehouse();
+
     if (currentFilteredProducts.length === 0) {
+        const emptyMsg = isWh
+            ? `Main Warehouse စတော့စာရင်း မရှိသေးပါ ("+ Add New" သို့မဟုတ် "Import CSV" ဖြင့် ထည့်သွင်းပါ)`
+            : `အထည်လက်ကျန် စာရင်း မရှိသေးပါ (Opening Stock သို့မဟုတ် အဝယ်စာရင်းမှတစ်ဆင့် စတင်ထည့်သွင်းပါ)`;
+
         tbody.innerHTML = `
             <tr>
                 <td colspan="13" class="p-16 text-center text-slate-400 text-xs font-bold">
-                    <i class="fa-solid fa-shirt text-3xl mb-3 opacity-30"></i>
-                    <div>အထည်လက်ကျန် စာရင်း မရှိသေးပါ (Opening Stock သို့မဟုတ် အဝယ်စာရင်းမှတစ်ဆင့် စတင်ထည့်သွင်းပါ)</div>
+                    <i class="fa-solid ${isWh ? "fa-warehouse" : "fa-shirt"} text-3xl mb-3 opacity-30"></i>
+                    <div>${emptyMsg}</div>
                 </td>
             </tr>
         `;
@@ -219,8 +422,10 @@ function renderTable() {
 
     pageItems.forEach((item, idx) => {
         const stock = Number(item.current_stock || 0);
-        const isLow = stock <= Number(item.alert_quantity || 5);
-        const unit = item.size || "ထည်";
+        const isYarn = String(item.shop_category || "").toLowerCase() === "yarn";
+        const alertThreshold = Number(item.alert_quantity ?? (isYarn ? 10 : 5));
+        const isLow = stock <= alertThreshold;
+        const unit = item.size || (isYarn ? "ပေါင်" : "ထည်");
         const costDisplay = canViewCost && item.cost_price !== undefined
             ? Number(item.cost_price || 0).toLocaleString()
             : "-";
@@ -228,7 +433,6 @@ function renderTable() {
         const safeId = ui.escapeHtml(item.id);
         const btnList = [];
 
-        // 1. Code-128 Barcode Sticker Print (All Staff)
         if (item.barcode || item.sku) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="Code-128 Barcode စတစ်ကာ Print ထုတ်မည်" 
@@ -238,7 +442,6 @@ function renderTable() {
             `);
         }
 
-        // 2. Transfer Out to another shop/warehouse
         if (canTransfer) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="ဆိုင်ခွဲ/ဂိုဒေါင်သို့ ပစ္စည်းလွှဲပြောင်းမည် (Pending)" 
@@ -248,7 +451,6 @@ function renderTable() {
             `);
         }
 
-        // 3. Log Waste / Damage
         if (canWaste) {
             btnList.push(`
                 <button type="button" data-id="${safeId}" title="ပျက်စီး/အလေအလွင့် စာရင်းသွင်းမည်" 
@@ -266,12 +468,18 @@ function renderTable() {
             ? `<span class="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-mono text-[11px] font-bold">စတော့နည်း</span>`
             : `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] font-bold">ပုံမှန်</span>`;
 
+        const catBadgeHtml = isWh
+            ? (isYarn
+                ? `<span class="inline-flex items-center gap-1"><span class="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-extrabold">Yarn</span><span>${ui.escapeHtml(item.category || "-")}</span></span>`
+                : `<span class="inline-flex items-center gap-1"><span class="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold">Stock</span><span>${ui.escapeHtml(item.category || "-")}</span></span>`)
+            : ui.escapeHtml(item.category || "-");
+
         const tr = document.createElement("tr");
         tr.className = "hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap";
         tr.innerHTML = `
             <td class="py-2 px-3 text-center font-mono text-xs text-slate-400 w-12">${startIdx + idx + 1}</td>
             <td class="py-2 px-3 text-left font-mono text-xs font-semibold text-slate-600 dark:text-slate-400 w-28 truncate" title="${ui.escapeHtml(item.barcode || item.sku || "-")}">${ui.escapeHtml(item.barcode || item.sku || "-")}</td>
-            <td class="py-2 px-4 text-left text-xs font-bold text-emerald-600 dark:text-emerald-400 w-32 truncate" title="${ui.escapeHtml(item.category || "-")}">${ui.escapeHtml(item.category || "-")}</td>
+            <td class="py-2 px-4 text-left text-xs font-bold ${isYarn && isWh ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"} w-32 truncate" title="${ui.escapeHtml(item.category || "-")}">${catBadgeHtml}</td>
             <td class="py-2 px-4 text-left text-xs font-extrabold text-slate-900 dark:text-slate-100 min-w-[180px] truncate" title="${ui.escapeHtml(item.item_name || "-")}">${ui.escapeHtml(item.item_name || "-")}</td>
             <td class="py-2 px-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 w-28 truncate" title="${ui.escapeHtml(item.pattern || "-")}">${ui.escapeHtml(item.pattern || "-")}</td>
             <td class="py-2 px-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 w-24 truncate" title="${ui.escapeHtml(item.color || "-")}">${ui.escapeHtml(item.color || "-")}</td>
@@ -318,6 +526,507 @@ function safeSetValue(id, value) {
 }
 
 // =============================================================================
+// MAIN WAREHOUSE MODAL 1: ADD NEW STOCK-IN (STOCK + YARN, NO CASHBOOK)
+// =============================================================================
+function setWhExistingFieldsLocked(isLocked) {
+    const canEditMasterPrices = state.canManageCatalog();
+
+    ["wh-sku", "wh-barcode"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.readOnly = isLocked;
+        el.classList.toggle("opacity-60", isLocked);
+        el.classList.toggle("cursor-not-allowed", isLocked);
+    });
+
+    const shopCatEl = document.getElementById("wh-shop-category");
+    if (shopCatEl) {
+        shopCatEl.disabled = isLocked;
+        shopCatEl.classList.toggle("opacity-60", isLocked);
+    }
+
+    ["wh-category", "wh-item-name", "wh-pattern", "wh-color"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.readOnly = isLocked;
+        el.classList.toggle("opacity-75", isLocked);
+    });
+
+    const sizeEl = document.getElementById("wh-size");
+    if (sizeEl) {
+        sizeEl.disabled = isLocked;
+        sizeEl.classList.toggle("opacity-75", isLocked);
+    }
+
+    const lockPrices = isLocked && !canEditMasterPrices;
+    ["wh-cost-price", "wh-wholesale-price", "wh-retail-price"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.readOnly = lockPrices;
+        el.classList.toggle("opacity-60", lockPrices);
+        el.classList.toggle("cursor-not-allowed", lockPrices);
+    });
+}
+
+function openWhStockInModal() {
+    if (!canUseWarehouseStockIn()) {
+        return ui.toast.error("Main Warehouse ထဲသို့ စတော့သွင်းခွင့် မရှိပါ။");
+    }
+
+    const modal = document.getElementById("wh-stock-in-modal");
+    const form = document.getElementById("wh-stock-in-form");
+
+    form?.reset();
+    clearWhAutocompleteSelection();
+
+    const activeFilterShopCat = document.getElementById("inv-shop-cat-filter")?.value || "stock";
+    const initialShopCat = activeFilterShopCat === "yarn" ? "yarn" : "stock";
+
+    safeSetValue("wh-product-id", "");
+    safeSetValue("wh-shop-category", initialShopCat);
+    safeSetValue("wh-date", getLocalTodayDate());
+    setWhSelectUnitValue(initialShopCat === "yarn" ? "ပေါင်" : "ထည်");
+    safeSetValue("wh-cost-price", 0);
+    safeSetValue("wh-wholesale-price", 0);
+    safeSetValue("wh-retail-price", 0);
+    safeSetValue("wh-qty", "");
+    safeSetValue("wh-sku", "");
+    safeSetValue("wh-barcode", "");
+    safeSetValue("wh-notes", "");
+
+    setWhExistingFieldsLocked(false);
+
+    modal?.classList.remove("hidden");
+    document.getElementById("wh-prod-autocomplete")?.focus();
+}
+
+function closeWhStockInModal() {
+    document.getElementById("wh-stock-in-modal")?.classList.add("hidden");
+    clearWhAutocompleteSelection();
+}
+
+function renderWhAutocompleteSuggestions() {
+    const input = document.getElementById("wh-prod-autocomplete");
+    const list = document.getElementById("wh-autocomplete-list");
+    const clearBtn = document.getElementById("btn-clear-wh-autocomplete");
+    if (!input || !list) return;
+
+    const kw = input.value.trim().toLowerCase();
+    if (kw) clearBtn?.classList.remove("hidden");
+    else clearBtn?.classList.add("hidden");
+
+    if (!kw) {
+        list.classList.add("hidden");
+        return;
+    }
+
+    const matches = products.filter(p => {
+        const hay = `${p.sku || ""} ${p.barcode || ""} ${p.item_name || ""} ${p.category || ""} ${p.color || ""} ${p.pattern || ""}`.toLowerCase();
+        return hay.includes(kw);
+    }).slice(0, 15);
+
+    list.innerHTML = "";
+
+    if (matches.length === 0) {
+        list.innerHTML = `<div class="p-3 text-center text-xs text-slate-400 font-bold">ရှိပြီးသား ပစ္စည်း မတွေ့ပါ (အောက်တွင် ပစ္စည်းအသစ်အဖြစ် ရိုက်ထည့်နိုင်ပါသည်)</div>`;
+    } else {
+        matches.forEach(p => {
+            const isYarn = String(p.shop_category || "").toLowerCase() === "yarn";
+            const unit = p.size || (isYarn ? "ပေါင်" : "ထည်");
+            const row = document.createElement("div");
+            row.className = "p-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between text-xs transition";
+            row.innerHTML = `
+                <div>
+                    <div class="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold ${isYarn ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"}">${isYarn ? "Yarn" : "Stock"}</span>
+                        <span>${ui.escapeHtml(p.item_name)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 font-mono mt-0.5">
+                        ${ui.escapeHtml(p.sku || "-")} • <span class="text-teal-500 font-bold">${ui.escapeHtml(p.category)}</span> ${p.color ? `• ${ui.escapeHtml(p.color)}` : ""} (${ui.escapeHtml(unit)})
+                    </div>
+                </div>
+                <div class="text-right font-mono text-[11px]">
+                    <div class="text-emerald-500 font-bold">${Number(p.retail_price || 0).toLocaleString()} Ks</div>
+                    <div class="text-slate-400">လက်ကျန်: ${Number(p.current_stock || 0).toLocaleString()} ${ui.escapeHtml(unit)}</div>
+                </div>
+            `;
+            row.onclick = () => selectWhAutocompleteProduct(p);
+            list.appendChild(row);
+        });
+    }
+
+    list.classList.remove("hidden");
+}
+
+function selectWhAutocompleteProduct(p) {
+    const shopCat = p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock");
+
+    safeSetValue("wh-product-id", p.id);
+    safeSetValue("wh-prod-autocomplete", `${p.item_name} (${p.sku || "-"})`);
+    document.getElementById("wh-autocomplete-list")?.classList.add("hidden");
+    document.getElementById("btn-clear-wh-autocomplete")?.classList.remove("hidden");
+
+    safeSetValue("wh-shop-category", shopCat);
+    safeSetValue("wh-category", p.category || "");
+    safeSetValue("wh-item-name", p.item_name || "");
+    safeSetValue("wh-pattern", p.pattern || "");
+    safeSetValue("wh-color", p.color || "");
+    setWhSelectUnitValue(p.size || (shopCat === "yarn" ? "ပေါင်" : "ထည်"));
+    safeSetValue("wh-cost-price", p.cost_price || 0);
+    safeSetValue("wh-wholesale-price", p.wholesale_price || 0);
+    safeSetValue("wh-retail-price", p.retail_price || 0);
+    safeSetValue("wh-sku", p.sku || "");
+    safeSetValue("wh-barcode", p.barcode || "");
+
+    setWhExistingFieldsLocked(true);
+    document.getElementById("wh-qty")?.focus();
+}
+
+function clearWhAutocompleteSelection() {
+    const autoInp = document.getElementById("wh-prod-autocomplete");
+    const pidInp = document.getElementById("wh-product-id");
+    const clearBtn = document.getElementById("btn-clear-wh-autocomplete");
+    const list = document.getElementById("wh-autocomplete-list");
+
+    const hadSelected = Boolean(pidInp?.value);
+    if (autoInp) autoInp.value = "";
+    if (pidInp) pidInp.value = "";
+    clearBtn?.classList.add("hidden");
+    list?.classList.add("hidden");
+
+    if (hadSelected) {
+        safeSetValue("wh-sku", "");
+        safeSetValue("wh-barcode", "");
+        safeSetValue("wh-category", "");
+        safeSetValue("wh-item-name", "");
+        safeSetValue("wh-pattern", "");
+        safeSetValue("wh-color", "");
+        safeSetValue("wh-cost-price", 0);
+        safeSetValue("wh-wholesale-price", 0);
+        safeSetValue("wh-retail-price", 0);
+    }
+
+    setWhExistingFieldsLocked(false);
+}
+
+async function submitWhStockIn(e) {
+    e.preventDefault();
+    const btn = document.getElementById("btn-submit-wh-stock-in");
+
+    let branchId;
+    try {
+        branchId = state.requireWriteBranchId();
+    } catch (err) {
+        return ui.toast.warning(err.message);
+    }
+
+    if (!state.isWarehouse()) {
+        return ui.toast.error("Main Warehouse (ပင်မ ဂိုဒေါင်) အတွက်သာ အသုံးပြုနိုင်ပါသည်။");
+    }
+
+    const productId = Number(document.getElementById("wh-product-id")?.value || 0);
+    const shopCategory = document.getElementById("wh-shop-category")?.value || "stock";
+    const effectiveDate = document.getElementById("wh-date")?.value || getLocalTodayDate();
+    const category = document.getElementById("wh-category")?.value.trim();
+    const itemName = document.getElementById("wh-item-name")?.value.trim();
+    const pattern = document.getElementById("wh-pattern")?.value.trim() || null;
+    const color = document.getElementById("wh-color")?.value.trim() || null;
+    const size = document.getElementById("wh-size")?.value.trim() || (shopCategory === "yarn" ? "ပေါင်" : "ထည်");
+
+    const costPrice = parseAnyNumber(document.getElementById("wh-cost-price")?.value, true);
+    const wholesalePrice = parseAnyNumber(document.getElementById("wh-wholesale-price")?.value, true);
+    const retailPrice = parseAnyNumber(document.getElementById("wh-retail-price")?.value, true);
+    const qty = parseAnyNumber(document.getElementById("wh-qty")?.value, false);
+
+    const sku = cleanOptionalCode(document.getElementById("wh-sku")?.value);
+    const barcode = cleanOptionalCode(document.getElementById("wh-barcode")?.value);
+    const notes = document.getElementById("wh-notes")?.value.trim() || null;
+
+    if (!category || !itemName || qty <= 0) {
+        return ui.toast.warning("အမျိုးအစား၊ ပစ္စည်းအမည်နှင့် ဂိုဒေါင်အဝင် အရေအတွက် (> 0) ပြည့်စုံစွာ ဖြည့်သွင်းပါ။");
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> သိမ်းဆည်းနေပါသည်...`;
+    }
+
+    try {
+        const payload = {
+            branch_id: branchId,
+            effective_date: effectiveDate,
+            product_id: productId || null,
+            shop_category: shopCategory,
+            category,
+            item_name: itemName,
+            pattern,
+            color,
+            size,
+            quantity: qty,
+            sku,
+            barcode,
+            notes
+        };
+
+        if (!productId || state.canManageCatalog()) {
+            payload.cost_price = costPrice;
+            payload.wholesale_price = wholesalePrice;
+            payload.retail_price = retailPrice;
+        }
+
+        const res = await api.post("/warehouse/stock-in", payload);
+        ui.toast.success(res?.data?.message || "Main Warehouse စတော့အဝင် သိမ်းဆည်းပြီးပါပြီ");
+
+        closeWhStockInModal();
+        await loadInventory();
+    } catch (err) {
+        ui.toast.error("သိမ်းဆည်း၍မရပါ: " + err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>ဂိုဒေါင်စတော့ သိမ်းဆည်းမည်</span>`;
+        }
+    }
+}
+
+// =============================================================================
+// MAIN WAREHOUSE MODAL 2: CSV BULK IMPORT & TEMPLATE
+// =============================================================================
+function openWhImportModal() {
+    if (!canUseWarehouseStockIn()) {
+        return ui.toast.error("Main Warehouse CSV သွင်းခွင့် မရှိပါ။");
+    }
+
+    parsedWhImportRows = [];
+    const fileInput = document.getElementById("wh-file-input");
+    if (fileInput) fileInput.value = "";
+    const label = document.getElementById("wh-selected-file-label");
+    if (label) label.textContent = ".csv format သာ လက်ခံပါသည်";
+
+    document.getElementById("wh-preview-box")?.classList.add("hidden");
+    const startBtn = document.getElementById("btn-start-wh-import-csv");
+    if (startBtn) startBtn.disabled = true;
+
+    safeSetValue("wh-import-default-date", getLocalTodayDate());
+    document.getElementById("wh-import-modal")?.classList.remove("hidden");
+}
+
+function closeWhImportModal() {
+    document.getElementById("wh-import-modal")?.classList.add("hidden");
+    parsedWhImportRows = [];
+}
+
+function processWhCsvFile(file) {
+    if (!file || !file.name.toLowerCase().endsWith(".csv")) {
+        return ui.toast.warning("ကျေးဇူးပြု၍ .csv ဖိုင်ကိုသာ ရွေးချယ်ပေးပါ");
+    }
+
+    const labelEl = document.getElementById("wh-selected-file-label");
+    if (labelEl) {
+        labelEl.textContent = `ရွေးချယ်ထားသော ဖိုင်: ${file.name} (${Math.round(file.size / 1024)} KB)`;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const text = e.target.result;
+            const lines = String(text || "").split(/\r?\n/).filter(line => line.trim() !== "");
+            if (lines.length <= 1) {
+                return ui.toast.warning("CSV ဖိုင်ထဲတွင် အချက်အလက် မရှိပါ");
+            }
+
+            const headerCols = parseCsvLine(lines[0]).map(h => h.replace(/^\uFEFF/, "").trim().toUpperCase());
+            const isMasterExport = headerCols[0] === "NO" && headerCols[1] === "BARCODE" && headerCols[2] === "SKU";
+            const isWarehouseOrOpening15Col = headerCols.includes("SHOP CATEGORY") || headerCols.includes("QTY") || headerCols.includes("OPENING QTY");
+            const isInventoryExport = headerCols[0] === "SKU" && headerCols[1] === "BARCODE";
+
+            const rows = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const cols = parseCsvLine(lines[i]);
+                if (cols.length < 4) continue;
+
+                let rowObj = null;
+
+                if (isMasterExport && cols.length >= 13) {
+                    rowObj = {
+                        barcode: cleanOptionalCode(cols[1]),
+                        sku: cleanOptionalCode(cols[2]),
+                        shop_category: cols[3] || "stock",
+                        category: cols[4] || "အထွေထွေ",
+                        item_name: cols[5] || "",
+                        size: cols[6] || "ထည်",
+                        color: cols[7] || null,
+                        pattern: cols[8] || null,
+                        quantity: parseAnyNumber(cols[9], false),
+                        cost_price: parseAnyNumber(cols[10], true),
+                        wholesale_price: parseAnyNumber(cols[11], true),
+                        retail_price: parseAnyNumber(cols[12] || cols[11], true),
+                        notes: null
+                    };
+                } else if (isWarehouseOrOpening15Col && cols.length >= 14) {
+                    rowObj = {
+                        effective_date: cols[1] || null,
+                        sku: cleanOptionalCode(cols[2]),
+                        barcode: cleanOptionalCode(cols[3]),
+                        shop_category: cols[4] || "stock",
+                        category: cols[5] || "အထွေထွေ",
+                        item_name: cols[6] || "",
+                        pattern: cols[7] || null,
+                        color: cols[8] || null,
+                        size: cols[9] || "ထည်",
+                        cost_price: parseAnyNumber(cols[10], true),
+                        wholesale_price: parseAnyNumber(cols[11], true),
+                        retail_price: parseAnyNumber(cols[12], true),
+                        quantity: parseAnyNumber(cols[13], false),
+                        notes: cols[14] || null
+                    };
+                } else if (isInventoryExport && cols.length >= 11) {
+                    const hasShopCatCol = headerCols.includes("SHOP CATEGORY");
+                    if (hasShopCatCol && cols.length >= 12) {
+                        rowObj = {
+                            sku: cleanOptionalCode(cols[0]),
+                            barcode: cleanOptionalCode(cols[1]),
+                            shop_category: cols[2] || "stock",
+                            category: cols[3] || "အထွေထွေ",
+                            item_name: cols[4] || "",
+                            pattern: cols[5] || null,
+                            color: cols[6] || null,
+                            size: cols[7] || "ထည်",
+                            cost_price: parseAnyNumber(cols[8], true),
+                            retail_price: parseAnyNumber(cols[9], true),
+                            wholesale_price: parseAnyNumber(cols[10] || cols[9], true),
+                            quantity: parseAnyNumber(cols[11], false)
+                        };
+                    } else {
+                        const cat = cols[2] || "အထွေထွေ";
+                        rowObj = {
+                            sku: cleanOptionalCode(cols[0]),
+                            barcode: cleanOptionalCode(cols[1]),
+                            shop_category: cat.includes("ချည်") ? "yarn" : "stock",
+                            category: cat,
+                            item_name: cols[3] || "",
+                            pattern: cols[4] || null,
+                            color: cols[5] || null,
+                            size: cols[6] || "ထည်",
+                            cost_price: parseAnyNumber(cols[7], true),
+                            retail_price: parseAnyNumber(cols[8], true),
+                            wholesale_price: parseAnyNumber(cols[9] || cols[8], true),
+                            quantity: parseAnyNumber(cols[10], false)
+                        };
+                    }
+                } else {
+                    const cat = cols[2] || "အထွေထွေ";
+                    rowObj = {
+                        sku: cleanOptionalCode(cols[0]),
+                        barcode: cleanOptionalCode(cols[1]),
+                        shop_category: cat.includes("ချည်") ? "yarn" : "stock",
+                        category: cat,
+                        item_name: cols[3] || "",
+                        pattern: cols[4] || null,
+                        color: cols[5] || null,
+                        size: cols[6] || "ထည်",
+                        cost_price: parseAnyNumber(cols[7], true),
+                        retail_price: parseAnyNumber(cols[8], true),
+                        wholesale_price: parseAnyNumber(cols[9] || cols[8], true),
+                        quantity: parseAnyNumber(cols[10] || cols[13] || 1, false),
+                        notes: cols[11] || cols[14] || null
+                    };
+                }
+
+                if (rowObj && rowObj.item_name && rowObj.quantity > 0) {
+                    rows.push(rowObj);
+                }
+            }
+
+            parsedWhImportRows = rows;
+            const previewBox = document.getElementById("wh-preview-box");
+            const previewCount = document.getElementById("wh-preview-count");
+            const startBtn = document.getElementById("btn-start-wh-import-csv");
+
+            if (rows.length > 0) {
+                previewBox?.classList.remove("hidden");
+                if (previewCount) previewCount.textContent = rows.length;
+                if (startBtn) startBtn.disabled = false;
+            } else {
+                previewBox?.classList.add("hidden");
+                if (startBtn) startBtn.disabled = true;
+                ui.toast.warning("ဖတ်ရှုနိုင်သော စတော့အဝင် အချက်အလက် မတွေ့ရှိပါ");
+            }
+        } catch (err) {
+            ui.toast.error("CSV ဖိုင် ဖတ်ရှု၍ မရပါ: " + err.message);
+        }
+    };
+    reader.readAsText(file);
+}
+
+async function submitWhBulkImport() {
+    if (parsedWhImportRows.length === 0) {
+        return ui.toast.warning("သွင်းယူရန် အချက်အလက် မရှိပါ");
+    }
+
+    let branchId;
+    try {
+        branchId = state.requireWriteBranchId();
+    } catch (err) {
+        return ui.toast.warning(err.message);
+    }
+
+    const defaultDate = document.getElementById("wh-import-default-date")?.value || getLocalTodayDate();
+    const btn = document.getElementById("btn-start-wh-import-csv");
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> သွင်းယူနေပါသည်...`;
+    }
+
+    try {
+        const res = await api.post("/warehouse/bulk", {
+            branch_id: branchId,
+            effective_date: defaultDate,
+            items: parsedWhImportRows
+        });
+
+        const data = res?.data || res;
+        ui.toast.success(data?.message || `Main Warehouse စတော့ (${parsedWhImportRows.length}) မျိုး သွင်းယူပြီးပါပြီ`);
+
+        closeWhImportModal();
+        await loadInventory();
+    } catch (err) {
+        ui.toast.error("CSV သွင်းယူမှု မအောင်မြင်ပါ: " + err.message);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>CSV စတင် သွင်းယူမည်</span>`;
+        }
+    }
+}
+
+function downloadWhCsvTemplate() {
+    const today = getLocalTodayDate();
+    const header = "NO,DATE,SKU,BARCODE,SHOP CATEGORY,CATEGORY,ITEM NAME,PATTERN,COLOR,UNIT,COST PRICE,WHOLESALE,RETAIL,QTY,NOTES\n";
+    const sampleRows = [
+        `1,${today},,,Stock,ပုဆိုး,မန္တလေးပိုးပုဆိုး,အကွက်,နက်ပြာ,ထည်,25000,32000,35000,20,စက်ရုံထုတ်`,
+        `2,${today},,,Stock,ပိုးပိတ်စ,ရွှေချည်ထိုး ပိုးပိတ်စ,ရွှေပန်း,ရွှေဝါ,ကိုက်,35000,45000,50000,60,စက်ရုံထုတ်`,
+        `3,${today},,,Stock,ဝမ်းဆက်,မန္တလေးပိုးချိတ် ဝမ်းဆက်,ချိတ်အဆင်,ပန်းရောင်,စုံ,45000,55000,60000,15,ပွဲရုံအဝင်`,
+        `4,${today},,,Yarn,ချည်,ပိုးချည် 2/80,,ရွှေဝါ,ပေါင်,21000,25000,28000,40,ကုန်ကြမ်းအဝင်`,
+        `5,${today},,,Yarn,ချည်,ရွှေချည်လိပ်,,ရွှေရောင်,လိပ်,8000,10000,12000,50,ကုန်ကြမ်းအဝင်`,
+        `6,${today},,,Yarn,ချည်,ဝါချည်ခင်,,အနီ,ခင်,3500,4500,5000,100,ကုန်ကြမ်းအဝင်`
+    ].join("\n");
+
+    const content = header + sampleRows + "\n";
+    const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), content], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Warehouse_Stock_In_Template_${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+// =============================================================================
 // PHYSICAL STOCK COUNT & ADJUSTMENTS WORKFLOW UI
 // =============================================================================
 async function renderAdjustmentsWorkspace() {
@@ -328,15 +1037,20 @@ async function renderAdjustmentsWorkspace() {
 
     try {
         const branchId = state.getBranchId();
+        const prodParams = state.isWarehouse()
+            ? { branch_id: branchId }
+            : { branch_id: branchId, shop_category: "stock" };
+
         const [adjRes, prodRes] = await Promise.all([
             api.get("/adjustments", { branch_id: branchId }),
-            api.get("/products", { branch_id: branchId, shop_category: "stock" })
+            api.get("/products", prodParams)
         ]);
 
         adjustmentsList = adjRes.data || [];
         if (Array.isArray(prodRes.data)) {
             products = prodRes.data.map(p => ({
                 ...p,
+                shop_category: p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock"),
                 current_stock: Number(p.current_stock ?? p.quantity ?? p.stock ?? 0)
             }));
         }
@@ -823,30 +1537,50 @@ function exportToCSV() {
     }
 
     const canViewCost = state.canViewCost();
-    let csvContent = "SKU,Barcode,Category,Item Name,Pattern,Color,Unit/Size,Cost Price,Retail Price,Wholesale Price,Current Stock\n";
+    const isWh = state.isWarehouse();
+
+    let csvContent = isWh
+        ? "SKU,Barcode,Shop Category,Category,Item Name,Pattern,Color,Unit/Size,Cost Price,Retail Price,Wholesale Price,Current Stock\n"
+        : "SKU,Barcode,Category,Item Name,Pattern,Color,Unit/Size,Cost Price,Retail Price,Wholesale Price,Current Stock\n";
 
     dataToExport.forEach(p => {
-        const row = [
-            ui.escapeCsv(p.sku),
-            ui.escapeCsv(p.barcode),
-            ui.escapeCsv(p.category),
-            ui.escapeCsv(p.item_name),
-            ui.escapeCsv(p.pattern),
-            ui.escapeCsv(p.color),
-            ui.escapeCsv(p.size || "ထည်"),
-            canViewCost ? (p.cost_price || 0) : 0,
-            p.retail_price || 0,
-            p.wholesale_price || 0,
-            p.current_stock || 0
-        ];
+        const row = isWh
+            ? [
+                ui.escapeCsv(p.sku),
+                ui.escapeCsv(p.barcode),
+                ui.escapeCsv(String(p.shop_category || "").toLowerCase() === "yarn" ? "Yarn" : "Stock"),
+                ui.escapeCsv(p.category),
+                ui.escapeCsv(p.item_name),
+                ui.escapeCsv(p.pattern),
+                ui.escapeCsv(p.color),
+                ui.escapeCsv(p.size || (p.shop_category === "yarn" ? "ပေါင်" : "ထည်")),
+                canViewCost ? (p.cost_price || 0) : 0,
+                p.retail_price || 0,
+                p.wholesale_price || 0,
+                p.current_stock || 0
+            ]
+            : [
+                ui.escapeCsv(p.sku),
+                ui.escapeCsv(p.barcode),
+                ui.escapeCsv(p.category),
+                ui.escapeCsv(p.item_name),
+                ui.escapeCsv(p.pattern),
+                ui.escapeCsv(p.color),
+                ui.escapeCsv(p.size || "ထည်"),
+                canViewCost ? (p.cost_price || 0) : 0,
+                p.retail_price || 0,
+                p.wholesale_price || 0,
+                p.current_stock || 0
+            ];
         csvContent += row.join(",") + "\n";
     });
 
+    const filenamePrefix = isWh ? "Main_Warehouse_Stock" : "Stock_Balances";
     const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", url);
-    link.setAttribute("download", `Stock_Balances_${getLocalTodayDate()}.csv`);
+    link.setAttribute("download", `${filenamePrefix}_${getLocalTodayDate()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

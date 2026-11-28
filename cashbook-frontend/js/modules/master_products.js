@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/master_products.js
 // CENTRAL PRODUCT MASTER CATALOG MODULE (GLOBAL ACROSS ALL BRANCHES)
-// Version: 4.2.0 (Auto Code-128 SKU/Barcode, Print Sticker & Optional Opening Stock)
+// Version: 4.3.0 (Shop Category Stock/Yarn Split, Auto Code-128 & Barcode Print)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -12,7 +12,6 @@ import { setKPI, getLocalTodayDate } from "../app.js";
 
 let masterProducts = [];
 let currentFilteredMaster = [];
-let branchesList = [];
 
 const pagination = new PaginationController({
     pageSize: 15,
@@ -67,26 +66,13 @@ export async function initMasterProducts() {
         return;
     }
     bindEvents();
-    await loadBranchesList();
     await loadMasterProducts();
-}
-
-async function loadBranchesList() {
-    if (Array.isArray(state.branches) && state.branches.length > 0) {
-        branchesList = state.branches;
-        return;
-    }
-    try {
-        const res = await api.get("/branches");
-        branchesList = res.data || [];
-    } catch {
-        branchesList = [];
-    }
 }
 
 function bindEvents() {
     document.getElementById("master-search")?.addEventListener("input", filterAndRenderMaster);
     document.getElementById("master-category-filter")?.addEventListener("change", filterAndRenderMaster);
+    document.getElementById("master-shop-cat-filter")?.addEventListener("change", filterAndRenderMaster);
 
     document.getElementById("btn-export-master-csv")?.addEventListener("click", exportMasterProductsToCSV);
     document.getElementById("btn-import-master-csv")?.addEventListener("click", triggerImportMaster);
@@ -107,12 +93,20 @@ function bindEvents() {
         document.getElementById("master-product-modal")?.classList.add("hidden");
     });
     document.getElementById("master-product-form")?.addEventListener("submit", submitMasterProduct);
+
+    document.getElementById("master-prod-shop-category")?.addEventListener("change", (e) => {
+        const val = e.target.value;
+        const sizeInput = document.getElementById("master-prod-size");
+        if (sizeInput && (!sizeInput.value || sizeInput.value === "ထည်" || sizeInput.value === "ပေါင်")) {
+            sizeInput.value = val === "yarn" ? "ပေါင်" : "ထည်";
+        }
+    });
 }
 
 async function loadMasterProducts() {
     const tbody = document.getElementById("master-table-body");
     if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="11" class="p-16 text-center text-slate-400"><i class="fa-solid fa-boxes-packing fa-spin text-2xl mb-3 text-blue-500"></i><div class="font-bold text-xs">ဗဟိုကုန်ပစ္စည်းစာရင်း ဆွဲယူနေပါသည်...</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12" class="p-16 text-center text-slate-400"><i class="fa-solid fa-boxes-packing fa-spin text-2xl mb-3 text-blue-500"></i><div class="font-bold text-xs">ဗဟိုကုန်ပစ္စည်းစာရင်း ဆွဲယူနေပါသည်...</div></td></tr>`;
     }
 
     try {
@@ -121,6 +115,7 @@ async function loadMasterProducts() {
             const stockVal = Number(p.current_stock ?? p.quantity ?? p.stock ?? 0);
             return {
                 ...p,
+                shop_category: p.shop_category || (String(p.category || "").includes("ချည်") ? "yarn" : "stock"),
                 current_stock: stockVal,
                 quantity: stockVal
             };
@@ -132,7 +127,7 @@ async function loadMasterProducts() {
         filterAndRenderMaster();
     } catch (err) {
         if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="11" class="p-12 text-center text-rose-500 font-bold text-xs">ဗဟိုစာရင်း ရယူ၍မရပါ (${ui.escapeHtml(err.message)})</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="12" class="p-12 text-center text-rose-500 font-bold text-xs">ဗဟိုစာရင်း ရယူ၍မရပါ (${ui.escapeHtml(err.message)})</td></tr>`;
         }
     }
 }
@@ -141,14 +136,14 @@ function updateMasterKPIs() {
     const totalItems = masterProducts.length;
     const uniqueCats = new Set(masterProducts.map(p => p.category).filter(Boolean)).size;
     const totalAllStock = masterProducts.reduce((sum, p) => sum + Number(p.current_stock || p.quantity || 0), 0);
-    const totalValuation = masterProducts.reduce((sum, p) => {
-        return sum + Math.round(Number(p.current_stock || p.quantity || 0) * Number(p.cost_price || 0));
-    }, 0);
+    const totalValuation = state.canViewCost()
+        ? masterProducts.reduce((sum, p) => sum + Math.round(Number(p.current_stock || p.quantity || 0) * Number(p.cost_price || 0)), 0)
+        : 0;
 
     setKPI(1, "Master Items", totalItems, "fa-boxes-packing", "blue");
     setKPI(2, "Categories", uniqueCats, "fa-layer-group", "purple");
     setKPI(3, "All-Branch Stock", totalAllStock, "fa-cubes", "emerald");
-    setKPI(4, "Total Valuation", totalValuation, "fa-vault", "amber");
+    setKPI(4, "Total Valuation", state.canViewCost() ? totalValuation : "-", "fa-vault", "amber");
 }
 
 function populateCategoryFilter() {
@@ -170,9 +165,11 @@ function populateCategoryFilter() {
 function filterAndRenderMaster() {
     const kw = (document.getElementById("master-search")?.value || "").trim().toLowerCase();
     const cat = document.getElementById("master-category-filter")?.value || "";
+    const shopCat = document.getElementById("master-shop-cat-filter")?.value || "";
 
     currentFilteredMaster = masterProducts.filter(p => {
         if (cat && p.category !== cat) return false;
+        if (shopCat && String(p.shop_category || "").toLowerCase() !== shopCat.toLowerCase()) return false;
         if (!kw) return true;
         const hay = `${p.sku || ""} ${p.barcode || ""} ${p.category || ""} ${p.item_name || ""} ${p.pattern || ""} ${p.color || ""}`.toLowerCase();
         return hay.includes(kw);
@@ -190,7 +187,7 @@ function renderMasterTable() {
     if (currentFilteredMaster.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="11" class="p-16 text-center text-slate-400 text-xs font-bold">
+                <td colspan="12" class="p-16 text-center text-slate-400 text-xs font-bold">
                     <i class="fa-solid fa-boxes-packing text-3xl mb-3 opacity-30"></i>
                     <div>ဗဟိုကုန်ပစ္စည်းစာရင်း မတွေ့ရှိပါ</div>
                 </td>
@@ -212,12 +209,17 @@ function renderMasterTable() {
         const safeId = ui.escapeHtml(item.id);
         const hasCode = Boolean(item.barcode || item.sku);
 
+        const shopCatBadge = item.shop_category === "yarn"
+            ? `<span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-extrabold text-[11px]">ချည် (Yarn)</span>`
+            : `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-extrabold text-[11px]">အထည် (Stock)</span>`;
+
         tr.innerHTML = `
             <td class="py-2 px-3 text-center font-mono text-xs text-slate-400 w-12">${startIdx + idx + 1}</td>
             <td class="py-2 px-3 text-left font-mono text-xs font-semibold text-slate-600 dark:text-slate-400 w-28 truncate" title="${ui.escapeHtml(item.barcode || item.sku || "-")}">${ui.escapeHtml(item.barcode || item.sku || "-")}</td>
-            <td class="py-2 px-4 text-left text-xs font-bold text-emerald-600 dark:text-emerald-400 w-32 truncate" title="${ui.escapeHtml(item.category || "-")}">${ui.escapeHtml(item.category || "-")}</td>
+            <td class="py-2 px-3 text-center w-28">${shopCatBadge}</td>
+            <td class="py-2 px-4 text-left text-xs font-bold text-slate-700 dark:text-slate-300 w-32 truncate" title="${ui.escapeHtml(item.category || "-")}">${ui.escapeHtml(item.category || "-")}</td>
             <td class="py-2 px-4 text-left text-xs font-extrabold text-slate-900 dark:text-slate-100 min-w-[180px] truncate" title="${ui.escapeHtml(item.item_name || "-")}">${ui.escapeHtml(item.item_name || "-")}</td>
-            <td class="py-2 px-3 text-left font-mono text-xs font-bold text-slate-600 dark:text-slate-400 w-20">${ui.escapeHtml(unit)}</td>
+            <td class="py-2 px-3 text-center font-mono text-xs font-bold text-slate-600 dark:text-slate-400 w-20">${ui.escapeHtml(unit)}</td>
             <td class="py-2 px-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-400 w-24 truncate" title="${ui.escapeHtml(item.color || "-")}">${ui.escapeHtml(item.color || "-")}</td>
             <td class="py-2 px-4 text-center font-mono font-black text-sm text-blue-600 dark:text-blue-400 w-28">
                 ${stock.toLocaleString()}
@@ -272,52 +274,19 @@ function safeSetValue(id, value) {
     if (el) el.value = value;
 }
 
-function populateOpeningBranchSelect() {
-    const select = document.getElementById("master-prod-opening-branch");
-    if (!select) return;
-
-    select.innerHTML = `<option value="">-- မထည့်ပါ --</option>`;
-    const currentBranch = state.getBranchId();
-
-    branchesList.forEach(b => {
-        const icon = String(b.type || "").toLowerCase() === "warehouse" ? "🏭 " : "";
-        const selected = currentBranch !== "ALL" && Number(currentBranch) === Number(b.id) ? "selected" : "";
-        select.innerHTML += `<option value="${ui.escapeHtml(b.id)}" ${selected}>${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
-    });
-
-    if (currentBranch === "ALL") {
-        const wh = branchesList.find(b => String(b.type || "").toLowerCase() === "warehouse");
-        if (wh) select.value = String(wh.id);
-    }
-}
-
 function openMasterModal(prod = null) {
     const modal = document.getElementById("master-product-modal");
     const title = document.getElementById("master-modal-title");
     const btnText = document.getElementById("master-modal-btn-text");
-    const openingInput = document.getElementById("master-prod-opening-stock");
-    const openingLabel = document.getElementById("lbl-master-opening-stock");
-    const branchWrap = document.getElementById("master-opening-branch-wrap");
-    const hintEl = document.getElementById("master-prod-hint");
 
     document.getElementById("master-product-form")?.reset();
-    populateOpeningBranchSelect();
 
     if (prod) {
         if (title) title.textContent = "ဗဟိုကုန်ပစ္စည်း Master အချက်အလက်နှင့် ဈေးနှုန်း ပြင်ဆင်မည်";
         if (btnText) btnText.textContent = "ပြင်ဆင်ချက် သိမ်းဆည်းမည်";
-        if (openingLabel) openingLabel.textContent = "စုစုပေါင်းလက်ကျန် (View-Only)";
-        if (openingInput) {
-            openingInput.disabled = true;
-            openingInput.readOnly = true;
-            openingInput.classList.add("opacity-50", "cursor-not-allowed");
-        }
-        branchWrap?.classList.add("hidden");
-        if (hintEl) {
-            hintEl.innerHTML = `<i class="fa-solid fa-lock mr-1"></i> ပြင်ဆင်ချိန်တွင် စတော့လက်ကျန်ကို ဤနေရာမှ ပြောင်းလဲခွင့် မရှိပါ (Stock Adjustment မှသာ ပြင်ဆင်ပါ)။ ဈေးနှုန်းပြင်ဆင်ပါက ဆိုင်ခွဲအားလုံး၌ သက်ရောက်ပါမည်။`;
-        }
 
         safeSetValue("master-prod-id", prod.id);
+        safeSetValue("master-prod-shop-category", prod.shop_category || "stock");
         safeSetValue("master-prod-sku", prod.sku || "");
         safeSetValue("master-prod-barcode", prod.barcode || "");
         safeSetValue("master-prod-category", prod.category || "");
@@ -329,28 +298,17 @@ function openMasterModal(prod = null) {
         safeSetValue("master-prod-retail", prod.retail_price || 0);
         safeSetValue("master-prod-wholesale", prod.wholesale_price || 0);
         safeSetValue("master-prod-alert-qty", prod.alert_quantity ?? 5);
-        safeSetValue("master-prod-opening-stock", prod.current_stock ?? 0);
     } else {
         if (title) title.textContent = "ဗဟိုကုန်ပစ္စည်း Master အသစ် ဖန်တီးမည်";
         if (btnText) btnText.textContent = "ဗဟိုစာရင်းသို့ သိမ်းဆည်းမည်";
-        if (openingLabel) openingLabel.textContent = "ကနဦးလက်ကျန် (Optional)";
-        if (openingInput) {
-            openingInput.disabled = false;
-            openingInput.readOnly = false;
-            openingInput.classList.remove("opacity-50", "cursor-not-allowed");
-        }
-        branchWrap?.classList.remove("hidden");
-        if (hintEl) {
-            hintEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles mr-1"></i> SKU / Barcode အလွတ်ထားပါက Auto (<b>SLK-0001</b> Code-128) ထုတ်ပေးပါမည်။ ကနဦးလက်ကျန် (&gt; 0) ထည့်ပါက ရွေးချယ်ထားသော ဆိုင်/ဂိုဒေါင်ထဲသို့ တစ်ခါတည်း ထည့်သွင်းပေးပါမည်။`;
-        }
 
         safeSetValue("master-prod-id", "");
+        safeSetValue("master-prod-shop-category", "stock");
         safeSetValue("master-prod-size", "ထည်");
         safeSetValue("master-prod-cost", 0);
         safeSetValue("master-prod-retail", 0);
         safeSetValue("master-prod-wholesale", 0);
         safeSetValue("master-prod-alert-qty", 5);
-        safeSetValue("master-prod-opening-stock", 0);
     }
 
     modal?.classList.remove("hidden");
@@ -366,6 +324,7 @@ async function submitMasterProduct(e) {
     const alertQty = parseAnyNumber(document.getElementById("master-prod-alert-qty")?.value, false);
 
     const payload = {
+        shop_category: document.getElementById("master-prod-shop-category")?.value || "stock",
         sku: cleanOptionalCode(document.getElementById("master-prod-sku")?.value),
         barcode: cleanOptionalCode(document.getElementById("master-prod-barcode")?.value),
         category: document.getElementById("master-prod-category")?.value.trim(),
@@ -384,20 +343,8 @@ async function submitMasterProduct(e) {
             const res = await api.put(`/products/${prodId}`, payload);
             ui.toast.success(res.data?.message || "အချက်အလက် ပြင်ဆင်ပြီးပါပြီ။ ဆိုင်ခွဲအားလုံးတွင် သက်ရောက်မည်ဖြစ်ပါသည်။");
         } else {
-            const openingStock = parseAnyNumber(document.getElementById("master-prod-opening-stock")?.value, false);
-            const targetBranchId = Number(document.getElementById("master-prod-opening-branch")?.value || 0);
-
-            if (openingStock > 0) {
-                if (!targetBranchId) {
-                    if (btn) btn.disabled = false;
-                    return ui.toast.warning("ကနဦးလက်ကျန် ထည့်သွင်းမည့် ဆိုင်ခွဲ (သို့မဟုတ် ဂိုဒေါင်) ကို ရွေးချယ်ပေးပါ။");
-                }
-                payload.opening_stock = openingStock;
-                payload.branch_id = targetBranchId;
-            }
-
             const res = await api.post("/products", payload);
-            ui.toast.success(res.data?.message || "ဗဟိုအထည် Master အသစ် မှတ်ပုံတင်ပြီးပါပြီ။");
+            ui.toast.success(res.data?.message || "ဗဟိုကုန်ပစ္စည်း Master အသစ် မှတ်ပုံတင်ပြီးပါပြီ။");
         }
         document.getElementById("master-product-modal")?.classList.add("hidden");
         await loadMasterProducts();
@@ -427,13 +374,15 @@ function exportMasterProductsToCSV() {
         return ui.toast.warning("ထုတ်ယူရန် စာရင်း မရှိပါ။");
     }
 
-    let csvContent = "NO,BARCODE,CATEGORY,ITEM NAME,UNIT,COLOR,PATTERN,TOTAL QTY,PURCHASE,WHOLESALE,RETAIL\n";
+    let csvContent = "NO,BARCODE,SKU,SHOP CATEGORY,CATEGORY,ITEM NAME,UNIT,COLOR,PATTERN,TOTAL QTY,PURCHASE,WHOLESALE,RETAIL\n";
 
     dataToExport.forEach((p, idx) => {
         const no = idx + 1;
         const row = [
             no,
             ui.escapeCsv(p.barcode || p.sku),
+            ui.escapeCsv(p.sku),
+            ui.escapeCsv(p.shop_category === "yarn" ? "Yarn" : "Stock"),
             ui.escapeCsv(p.category),
             ui.escapeCsv(p.item_name),
             ui.escapeCsv(p.size || "ထည်"),
@@ -451,7 +400,7 @@ function exportMasterProductsToCSV() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `Master_Products_List_${getLocalTodayDate()}.csv`;
+    link.download = `Master_Products_Catalog_${getLocalTodayDate()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -459,6 +408,10 @@ function exportMasterProductsToCSV() {
 }
 
 function triggerImportMaster() {
+    if (!state.canManageCatalog()) {
+        return ui.toast.error("CSV သွင်းယူခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်။");
+    }
+
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".csv";
@@ -482,53 +435,49 @@ async function processMasterImport(csvText) {
     }
 
     const headerCols = parseCsvLine(lines[0]).map(h => h.toUpperCase());
-    const isStockBalancesFormat = headerCols[0] === "SKU" && headerCols[1] === "BARCODE";
+    const isExportedFormat = headerCols.includes("SHOP CATEGORY") || headerCols.includes("TOTAL QTY");
 
     const bulkItems = [];
-    let hasPositiveStock = false;
-
     for (let i = 1; i < lines.length; i++) {
         const row = parseCsvLine(lines[i]);
         if (row.length < 4) continue;
 
-        if (isStockBalancesFormat) {
+        if (isExportedFormat) {
+            const itemName = row[5] || "";
+            if (!itemName) continue;
+
+            bulkItems.push({
+                barcode: cleanOptionalCode(row[1]),
+                sku: cleanOptionalCode(row[2]),
+                shop_category: String(row[3] || "stock").toLowerCase().includes("yarn") ? "yarn" : "stock",
+                category: row[4] || "အထွေထွေ",
+                item_name: itemName,
+                size: row[6] || "ထည်",
+                color: row[7] || null,
+                pattern: row[8] || null,
+                cost_price: parseAnyNumber(row[10], true),
+                wholesale_price: parseAnyNumber(row[11], true),
+                retail_price: parseAnyNumber(row[12] || row[11], true)
+            });
+        } else {
             const itemName = row[3] || "";
             if (!itemName) continue;
-            const qty = row[10] !== undefined && row[10] !== "" ? parseAnyNumber(row[10], false) : 0;
-            if (qty > 0) hasPositiveStock = true;
+
+            const category = row[2] || "အထွေထွေ";
+            const shopCategory = category.includes("ချည်") ? "yarn" : "stock";
 
             bulkItems.push({
                 sku: cleanOptionalCode(row[0]),
                 barcode: cleanOptionalCode(row[1]),
-                category: row[2] || "အထည်",
+                shop_category: shopCategory,
+                category,
                 item_name: itemName,
                 pattern: row[4] || null,
                 color: row[5] || null,
                 size: row[6] || "ထည်",
                 cost_price: parseAnyNumber(row[7], true),
                 retail_price: parseAnyNumber(row[8], true),
-                wholesale_price: parseAnyNumber(row[9] || row[8], true),
-                quantity: qty
-            });
-        } else {
-            const itemName = row[3] || "";
-            if (!itemName) continue;
-            const code = cleanOptionalCode(row[1]);
-            const qty = row[7] !== undefined && row[7] !== "" ? parseAnyNumber(row[7], false) : 0;
-            if (qty > 0) hasPositiveStock = true;
-
-            bulkItems.push({
-                sku: code,
-                barcode: code,
-                category: row[2] || "အထည်",
-                item_name: itemName,
-                size: row[4] || "ထည်",
-                color: row[5] || null,
-                pattern: row[6] || null,
-                cost_price: parseAnyNumber(row[8], true),
-                wholesale_price: parseAnyNumber(row[9], true),
-                retail_price: parseAnyNumber(row[10] || row[9], true),
-                quantity: qty
+                wholesale_price: parseAnyNumber(row[9] || row[8], true)
             });
         }
     }
@@ -537,23 +486,11 @@ async function processMasterImport(csvText) {
         return ui.toast.warning("သွင်းယူနိုင်သော ပစ္စည်းအချက်အလက် မတွေ့ပါ။");
     }
 
-    const payload = { items: bulkItems };
-    if (!state.isAllBranches() && hasPositiveStock) {
-        const branchName = state.currentBranch?.name || "လက်ရှိဆိုင်/ဂိုဒေါင်";
-        const includeOpening = await ui.confirm(
-            `CSV ဖိုင်ထဲတွင် လက်ကျန်အရေအတွက် (> 0) ပါဝင်နေပါသည်။ "${branchName}" ထဲသို့ ကနဦးစတော့ (Opening Stock) ပါ တစ်ခါတည်း ထည့်သွင်းလိုပါသလား?`,
-            "warning"
-        );
-        if (includeOpening) {
-            payload.branch_id = state.requireWriteBranchId();
-        }
-    }
-
     try {
         ui.toast.info(`ပစ္စည်း Master (${bulkItems.length}) မျိုး ဗဟိုစာရင်းသို့ သွင်းယူနေပါသည်...`);
-        const res = await api.post("/products/bulk", payload);
-        const data = res?.data || res;
-        const msg = data?.message || `ပစ္စည်းအသစ် (${data?.importedCount ?? bulkItems.length}) မျိုး အောင်မြင်စွာ မှတ်ပုံတင်ပြီးပါပြီ။`;
+        const res = await api.post("/products/bulk", { items: bulkItems });
+        const payload = res?.data || res;
+        const msg = payload?.message || `ပစ္စည်း Master (${payload?.importedCount ?? bulkItems.length}) မျိုး အောင်မြင်စွာ မှတ်ပုံတင်ပြီးပါပြီ။`;
         ui.toast.success(msg);
         await loadMasterProducts();
     } catch (err) {

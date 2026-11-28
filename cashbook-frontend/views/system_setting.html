@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/system_setting.html (Version 4.2.0) -->
+<!-- cashbook-frontend/views/system_setting.html (Version 4.4.0 - Password Vault & Eye Toggle) -->
 
 <div class="h-full w-full flex flex-col gap-3.5 overflow-y-auto pr-1">
     
@@ -61,15 +61,15 @@
             </div>
         </div>
 
-        <!-- Plan Status (Version 4.2.0) -->
+        <!-- Plan Status (Version 4.4.0) -->
         <div class="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-bold text-slate-500 dark:text-slate-400">Cloudflare D1 Plan</span>
                 <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-amber-500/15 text-amber-600 dark:text-amber-400">Hardened</span>
             </div>
             <div class="my-1">
-                <div class="text-lg font-black text-emerald-600 dark:text-emerald-400">Free Tier (v4.2.0)</div>
-                <div class="text-[11px] font-semibold text-slate-400">Warehouse, Auto Code-128 &amp; RBAC</div>
+                <div class="text-lg font-black text-emerald-600 dark:text-emerald-400">Free Tier (v4.4.0)</div>
+                <div class="text-[11px] font-semibold text-slate-400">Warehouse, Vault &amp; Strict RBAC</div>
             </div>
         </div>
     </div>
@@ -130,7 +130,7 @@
 
         <!-- Right Card: Password Change & Account Security Section (Self) -->
         <div class="p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-            <form id="change-password-form" class="flex flex-col justify-between h-full">
+            <form id="change-password-form" autocomplete="off" class="flex flex-col justify-between h-full">
                 <div>
                     <div class="flex items-center gap-2.5 mb-2">
                         <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center text-sm shrink-0">
@@ -151,8 +151,12 @@
                             <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">မူလ စကားဝှက်အဟောင်း (Current Password) *</label>
                             <div class="relative">
                                 <i class="fa-solid fa-lock text-slate-400 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                                <input type="password" id="setting-old-password" required placeholder="••••••••"
-                                    class="w-full pl-9 pr-3.5 py-2.5 text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+                                <input type="password" id="setting-old-password" required autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" placeholder="မူလစကားဝှက် ရိုက်ထည့်ပါ..."
+                                    class="w-full pl-9 pr-10 py-2.5 text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+                                <button type="button" data-toggle-pwd="setting-old-password" title="စကားဝှက် ကြည့်ရန်/ဖျောက်ရန်"
+                                    class="btn-toggle-pwd absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer p-1">
+                                    <i class="fa-regular fa-eye text-xs"></i>
+                                </button>
                             </div>
                         </div>
 
@@ -160,8 +164,12 @@
                             <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">စကားဝှက် အသစ် (New Password - အနည်းဆုံး ၆ လုံး) *</label>
                             <div class="relative">
                                 <i class="fa-solid fa-key text-emerald-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-                                <input type="password" id="setting-new-password" required minlength="6" placeholder="စကားဝှက်အသစ် ရိုက်ထည့်ပါ..."
-                                    class="w-full pl-9 pr-3.5 py-2.5 text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+                                <input type="password" id="setting-new-password" required minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" placeholder="စကားဝှက်အသစ် ရိုက်ထည့်ပါ..."
+                                    class="w-full pl-9 pr-10 py-2.5 text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+                                <button type="button" data-toggle-pwd="setting-new-password" title="စကားဝှက် ကြည့်ရန်/ဖျောက်ရန်"
+                                    class="btn-toggle-pwd absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer p-1">
+                                    <i class="fa-regular fa-eye text-xs"></i>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -178,7 +186,7 @@
 
     </div>
 
-    <!-- 4. Admin Only: User Role Management, Password Reset & Stock Reconciliation Section -->
+    <!-- 4. Admin Only: User Role Management, Vault Reveal, Password Reset & Stock Reconciliation Section -->
     <div id="admin-users-password-section" class="hidden p-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm shrink-0">
         <div class="flex items-center gap-2.5 mb-3">
             <div class="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center text-sm shrink-0">
@@ -186,15 +194,15 @@
             </div>
             <div>
                 <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">
-                    ဝန်ထမ်းအကောင့်များ စီမံခန့်ခွဲခြင်းနှင့် စကားဝှက် ပြန်လည်သတ်မှတ်ပေးခြင်း (Admin User &amp; RBAC Control)
+                    ဝန်ထမ်းအကောင့်များ စီမံခန့်ခွဲခြင်းနှင့် စကားဝှက် ပြန်လည်သတ်မှတ်ပေးခြင်း (Admin User &amp; Vault Control)
                 </h3>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                    စကားဝှက်များကို PBKDF2-SHA256 ဖြင့် One-Way Hash လုပ်သိမ်းဆည်းထားပါသည်။ ဝန်ထမ်းစကားဝှက်မေ့ပါက Admin မှ စကားဝှက်အသစ် တိုက်ရိုက်သတ်မှတ်ပေးနိုင်သလို Role နှင့် ဆိုင်ခွဲ/ဂိုဒေါင်များကိုလည်း ပြောင်းလဲပေးနိုင်ပါသည်။
+                    စကားဝှက်များကို PBKDF2-SHA256 နှင့် AES-256-GCM Vault ဖြင့် လုံခြုံစွာ သိမ်းဆည်းထားပါသည်။ Admin မှ <b>👁️ ကြည့်မည်</b> ဖြင့် ဝန်ထမ်း/ဆိုင်ခွဲ စကားဝှက်များကို ပြန်လည်ကြည့်ရှုနိုင်ပြီး Reset နှင့် Role/နေရာ ပြောင်းလဲခြင်းများပါ ဆောင်ရွက်နိုင်ပါသည်။
                 </p>
             </div>
         </div>
 
-        <form id="admin-reset-password-form" class="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-end mt-4">
+        <form id="admin-reset-password-form" autocomplete="off" class="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-end mt-4">
             <!-- 1. User Selector Dropdown -->
             <div>
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အသုံးပြုသူ ရွေးချယ်ရန် *</label>
@@ -221,18 +229,51 @@
             </div>
 
             <!-- 4. New Password Input & Submit Button -->
-            <div class="flex gap-2">
+            <div class="flex gap-2 items-end">
                 <div class="flex-1">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">စကားဝှက်အသစ် (အနည်းဆုံး ၆ လုံး) *</label>
-                    <input type="password" id="setting-admin-new-password" required minlength="6" placeholder="စကားဝှက်အသစ်..."
-                        class="w-full px-3.5 py-2.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">စကားဝှက်အသစ် (၆ လုံး+) *</label>
+                    <div class="relative">
+                        <input type="password" id="setting-admin-new-password" required minlength="6" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" placeholder="စကားဝှက်အသစ်..."
+                            class="w-full pl-3 pr-14 py-2.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white">
+                        <button type="button" id="btn-gen-admin-password" title="စကားဝှက်အသစ် အလိုအလျောက် ထုတ်ပေးမည်"
+                            class="absolute right-8 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-500 cursor-pointer p-1">
+                            <i class="fa-solid fa-dice text-xs"></i>
+                        </button>
+                        <button type="button" data-toggle-pwd="setting-admin-new-password" title="စကားဝှက် ကြည့်ရန်/ဖျောက်ရန်"
+                            class="btn-toggle-pwd absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer p-1">
+                            <i class="fa-regular fa-eye text-xs"></i>
+                        </button>
+                    </div>
                 </div>
-                <button type="submit" id="btn-admin-save-password" class="py-2.5 px-4 bg-amber-600 hover:bg-amber-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md shadow-amber-600/20 transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+                <button type="submit" id="btn-admin-save-password" class="py-2.5 px-3.5 bg-amber-600 hover:bg-amber-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md shadow-amber-600/20 transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
                     <i class="fa-solid fa-key"></i>
                     <span>Reset လုပ်မည်</span>
                 </button>
             </div>
         </form>
+
+        <!-- Saved Vault Password Reveal Bar (Admin Only) -->
+        <div id="admin-vault-reveal-bar" class="mt-3.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 text-xs">
+                <i class="fa-solid fa-vault text-amber-500"></i>
+                <span class="font-bold text-slate-700 dark:text-slate-300">သိမ်းဆည်းထားသော လက်ရှိစကားဝှက် (Vault):</span>
+                <span id="setting-vault-status-badge" class="text-[11px] font-bold text-slate-400">User အရင်ရွေးချယ်ပါ</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <input type="password" id="setting-vault-password-display" readonly value="" placeholder="••••••••"
+                    class="w-44 px-3 py-1.5 text-xs font-mono font-black bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-emerald-600 dark:text-emerald-400 focus:outline-none">
+                <button type="button" id="btn-reveal-vault-password" disabled
+                    class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-amber-600 dark:text-amber-400 border border-amber-500/30 text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5">
+                    <i class="fa-regular fa-eye"></i>
+                    <span>ကြည့်မည်</span>
+                </button>
+                <button type="button" id="btn-copy-vault-password" disabled title="Clipboard သို့ Copy ကူးမည်"
+                    class="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5">
+                    <i class="fa-regular fa-copy"></i>
+                    <span>Copy</span>
+                </button>
+            </div>
+        </div>
     </div>
 
 </div>

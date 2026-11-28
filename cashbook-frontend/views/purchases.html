@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/purchases.html -->
+<!-- cashbook-frontend/views/purchases.html (Version 4.2.0) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
@@ -46,7 +46,7 @@
 
     <!-- Purchases History Table Container (QTY ပါဝင်သော ၁၈ ကော်လံစနစ်) -->
     <div class="flex-1 overflow-x-auto overflow-y-auto relative">
-        <table class="w-full text-left border-collapse min-w-[1850px]">
+        <table class="w-full text-left border-collapse min-w-[1890px]">
             <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
                 <tr class="h-11">
                     <th class="py-2.5 px-3 w-12 text-center">NO</th>
@@ -66,7 +66,7 @@
                     <th class="py-2.5 px-4 min-w-[160px] text-left">SUPPLIER</th>
                     <th class="py-2.5 px-3 w-28 text-left">REF</th>
                     <th class="py-2.5 px-3 w-28 text-center">SURPLUS & DEFICIT</th>
-                    <th class="py-2.5 px-3 w-24 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
+                    <th class="py-2.5 px-3 w-32 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
                         ACTION
                     </th>
                 </tr>
@@ -307,18 +307,18 @@
 </div>
 
 <!-- ===================================================================== -->
-<!-- Dedicated Create Product Sub-Modal (Pro Form Standard)                -->
+<!-- Dedicated Create Product Sub-Modal (Auto SLK-0001 Code-128 Ready)     -->
 <!-- ===================================================================== -->
 <div id="new-prod-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" style="z-index: 70;">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col scale-100 transition-all">
-        <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col scale-100 transition-all max-h-[92vh]">
+        <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
             <span class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-sparkles text-blue-400"></i>
                 <span>ပစ္စည်းအမည်သစ် စာရင်းသွင်းမည်</span>
             </span>
             <button type="button" id="btn-close-new-prod-modal" class="text-slate-400 hover:text-white cursor-pointer transition"><i class="fa-solid fa-xmark"></i></button>
         </div>
-        <form id="new-prod-form" class="p-5 space-y-3.5">
+        <form id="new-prod-form" class="p-5 space-y-3.5 overflow-y-auto">
             <div>
                 <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အမျိုးအစား (Category) *</label>
                 <div class="relative">
@@ -337,33 +337,42 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်ကုတ် (SKU)</label>
-                    <input type="text" id="sub-sku" placeholder="Auto Generate" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-blue-500 focus:outline-none">
+                    <input type="text" id="sub-sku" placeholder="အလွတ်ထားပါက Auto (SLK-0001)" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
+                    <input type="text" id="sub-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit) *</label>
                     <div class="relative">
-                        <select id="sub-size" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white appearance-none cursor-pointer">
+                        <select id="sub-size" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2.5 text-slate-900 dark:text-white appearance-none cursor-pointer">
                             <option value="ထည်" selected>ထည်</option>
                             <option value="ပေါင်">ပေါင် (lb)</option>
                             <option value="လိပ်">လိပ်</option>
                             <option value="စုံ">စုံ</option>
                             <option value="S">S</option><option value="M">M</option><option value="L">L</option><option value="XL">XL</option><option value="Free Size">Free Size</option>
                         </select>
-                        <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                     </div>
                 </div>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အဆင် / ဒီဇိုင်း</label>
-                    <input type="text" id="sub-pattern" placeholder="အကွက်စိပ်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="sub-pattern" placeholder="အကွက်စိပ်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အရောင် (Color)</label>
-                    <input type="text" id="sub-color" placeholder="နက်ပြာ" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="sub-color" placeholder="နက်ပြာ" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
             </div>
-            <div class="pt-2.5 border-t border-slate-100 dark:border-slate-800">
+            <div class="p-2.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50 rounded-xl">
+                <p class="text-[11px] text-blue-700 dark:text-blue-400 font-bold leading-relaxed">
+                    <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> SKU နှင့် Barcode ကို အလွတ်ထားခဲ့ပါက Category အလိုက် Code-128 (ဥပမာ - <b>SLK-0001</b>, <b>YN-0001</b>) အလိုအလျောက် ထုတ်ပေးပါမည်။
+                </p>
+            </div>
+            <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button type="submit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold rounded-xl transition cursor-pointer shadow-md shadow-blue-600/20 active:scale-95">
                     စာရင်းထဲသို့ ပေါင်းထည့်မည်
                 </button>

@@ -1,8 +1,25 @@
-<!-- cashbook-frontend/views/inventory.html (Version 4.2.0) -->
+<!-- cashbook-frontend/views/inventory.html (Version 4.3.0 - Stock Balances, Control & Adjustments Only) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
-    <!-- Top Filter & Action Toolbar -->
-    <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
+    <!-- Sub-Tabs Header: Balances vs Stock Adjustments -->
+    <div class="px-3 py-2 bg-slate-100/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+            <button type="button" id="inv-tab-balances" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-boxes-stacked"></i>
+                <span>လက်ကျန်စာရင်း (Stock Balances)</span>
+            </button>
+            <button type="button" id="inv-tab-adjustments" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-scale-balanced"></i>
+                <span>စတော့ရေတွက်/ပြင်ဆင်ချက် (Stock Adjustment)</span>
+            </button>
+        </div>
+        <div id="inv-tab-status-hint" class="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+            <span>အထည်လက်ကျန် စာရင်းများ</span>
+        </div>
+    </div>
+
+    <!-- Top Filter & Action Toolbar (Cleaned — Pure View & Controls) -->
+    <div id="inv-balances-toolbar" class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
         
         <!-- ဘယ်ဘက်ခြမ်း: Category Dropdown + Search Box -->
         <div class="flex items-center gap-3 flex-1 min-w-[280px]">
@@ -21,7 +38,7 @@
             </div>
         </div>
 
-        <!-- ညာဘက်ခြမ်း: Refresh, Export CSV, Import CSV နှင့် Add New Button -->
+        <!-- ညာဘက်ခြမ်း: Refresh & Export CSV Button -->
         <div class="flex items-center gap-2 shrink-0">
             <button type="button" id="btn-refresh-inventory" title="စတော့စာရင်းများ ပြန်လည်ဆွဲယူမည်" 
                 class="w-9 h-9 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center justify-center cursor-pointer shadow-sm active:scale-95">
@@ -32,24 +49,12 @@
                 <i class="fa-solid fa-file-export text-emerald-500 text-xs"></i>
                 <span class="hidden sm:inline">Export CSV</span>
             </button>
-
-            <button type="button" id="btn-import-csv" title="CSV ဖြင့် ပစ္စည်း Master (နှင့် ကနဦးစတော့) သွင်းမည်" class="px-3.5 py-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95">
-                <i class="fa-solid fa-file-import text-amber-500 text-xs"></i>
-                <span class="hidden lg:inline">Import CSV</span>
-            </button>
-
-            <div class="h-5 w-[1px] bg-slate-300 dark:bg-slate-700 mx-1"></div>
-
-            <button type="button" id="btn-add-product" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
-                <i class="fa-solid fa-plus text-xs"></i>
-                <span>Add Product Master</span>
-            </button>
         </div>
     </div>
 
-    <!-- Inventory Table Container (၁၃ ကော်လံစနစ် - Flat Row) -->
-    <div class="flex-1 overflow-x-auto overflow-y-auto relative">
-        <table class="w-full text-left border-collapse min-w-[1560px]">
+    <!-- 1. Inventory Balances Table Container (၁၃ ကော်လံစနစ်) -->
+    <div id="inv-balances-table-wrap" class="flex-1 overflow-x-auto overflow-y-auto relative">
+        <table class="w-full text-left border-collapse min-w-[1540px]">
             <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
                 <tr class="h-11">
                     <th class="py-2.5 px-3 w-12 text-center">NO</th>
@@ -64,7 +69,7 @@
                     <th class="py-2.5 px-4 w-28 text-right">RETAIL</th>
                     <th class="py-2.5 px-4 w-32 text-right">TOTAL STOCK</th>
                     <th class="py-2.5 px-3 w-24 text-center">STATUS</th>
-                    <th class="py-2.5 px-3 w-40 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
+                    <th class="py-2.5 px-3 w-32 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
                         ACTION
                     </th>
                 </tr>
@@ -81,125 +86,18 @@
         </table>
     </div>
 
+    <!-- 2. Stock Adjustment Workspace Panel -->
+    <div id="inv-workflow-panel" class="hidden flex-1 overflow-y-auto p-4 bg-slate-50/40 dark:bg-slate-950/40"></div>
+
     <!-- Pagination Footer Container -->
     <div id="inventory-pagination" class="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"></div>
 </div>
 
 <!-- ===================================================================== -->
-<!-- 1. Add / Edit Product Master Modal (Auto SKU + Optional Opening Qty)  -->
-<!-- ===================================================================== -->
-<div id="product-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
-        <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
-            <div class="text-xs font-extrabold flex items-center gap-2">
-                <i class="fa-solid fa-boxes-stacked text-emerald-400"></i>
-                <span id="product-modal-title">ပစ္စည်း Master အချက်အလက် မှတ်ပုံတင်မည်</span>
-            </div>
-            <button type="button" id="btn-close-product-modal" class="text-slate-400 hover:text-white text-base cursor-pointer transition">
-                <i class="fa-solid fa-xmark"></i>
-            </button>
-        </div>
-
-        <form id="product-form" class="p-5 space-y-3.5 overflow-y-auto">
-            <input type="hidden" id="prod-id" value="">
-
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်ကုတ် (SKU)</label>
-                    <input type="text" id="prod-sku" placeholder="အလွတ်ထားပါက Auto (SLK-0001)" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
-                    <input type="text" id="prod-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အမျိုးအစား (Category) *</label>
-                    <input type="text" id="prod-category" required list="category-suggestions" placeholder="ပုဆိုး / လုံချည် / အင်္ကျီ / ချည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <datalist id="category-suggestions">
-                        <option value="ပုဆိုး"><option value="လုံချည်"><option value="အင်္ကျီ"><option value="ပိတ်စ"><option value="ပိုးထည်"><option value="ချည်">
-                    </datalist>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်အမည် (Item Name) *</label>
-                    <input type="text" id="prod-name" required placeholder="ဥပမာ - ကချင်ပိုးထည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အဆင် / ဒီဇိုင်း</label>
-                    <input type="text" id="prod-pattern" placeholder="အကွက်စိပ်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အရောင် (Color)</label>
-                    <input type="text" id="prod-color" placeholder="နက်ပြာ" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဆိုက် / ယူနစ် (Unit)</label>
-                    <input type="text" id="prod-size" list="unit-suggestions" value="ထည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <datalist id="unit-suggestions">
-                        <option value="ထည်"><option value="ပေါင်"><option value="လိပ်"><option value="စုံ"><option value="Free Size"><option value="S"><option value="M"><option value="L"><option value="XL">
-                    </datalist>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-3 gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အရင်းဈေး</label>
-                    <input type="number" id="prod-cost" required min="0" step="any" value="0" class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်လီဈေး *</label>
-                    <input type="number" id="prod-retail" required min="0" step="any" value="0" class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ကားဈေး *</label>
-                    <input type="number" id="prod-wholesale" required min="0" step="any" value="0" class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-blue-600 dark:text-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-            </div>
-
-            <!-- Opening Stock (on Create) / View-Only Stock (on Edit) & Alert Qty -->
-            <div class="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                    <label id="lbl-prod-stock" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
-                        လက်ရှိလက်ကျန် (View-Only)
-                    </label>
-                    <input type="number" id="prod-stock" min="0" step="any" value="0"
-                        class="w-full text-base font-mono font-black bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        စတော့နည်း သတိပေးချက် (Alert Qty)
-                    </label>
-                    <input type="number" id="prod-alert-qty" min="0" step="any" value="5" placeholder="5"
-                        class="w-full text-base font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-            </div>
-
-            <div class="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 rounded-xl">
-                <p id="prod-stock-hint" class="text-[11px] text-amber-800 dark:text-amber-300 font-bold leading-relaxed">
-                    <i class="fa-solid fa-lock mr-1"></i> စတော့လက်ကျန်ကို ဤဖောင်မှ တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။ <b>ကနဦးစတော့ (Opening Stock)</b> သို့မဟုတ် <b>စတော့ရေတွက်/ပြင်ဆင်ချက် (Adjustment)</b> စနစ်ကို အသုံးပြုပါ။
-                </p>
-            </div>
-
-            <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button type="submit" id="btn-submit-product" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-check"></i>
-                    <span>ပစ္စည်း Master သိမ်းဆည်းမည်</span>
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- ===================================================================== -->
-<!-- 2. Inter-Branch / Warehouse Stock Transfer Modal                      -->
+<!-- Modal 1: Inter-Branch / Warehouse Stock Transfer Modal                -->
 <!-- ===================================================================== -->
 <div id="transfer-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
         <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
             <div class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-parachute-box text-purple-400"></i>
@@ -210,7 +108,7 @@
             </button>
         </div>
 
-        <form id="transfer-form" class="p-5 space-y-3.5">
+        <form id="transfer-form" class="p-5 space-y-3.5 overflow-y-auto">
             <input type="hidden" id="transfer-prod-id">
 
             <div>
@@ -220,7 +118,7 @@
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ရှိဆိုင် လက်ကျန်</label>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လက်ရှိနေရာ လက်ကျန်</label>
                     <input type="text" id="transfer-current-stock" readonly class="w-full text-xs font-mono font-bold bg-slate-100 dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-500 cursor-not-allowed">
                 </div>
                 <div>
@@ -246,7 +144,7 @@
 
             <div class="p-3 bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/50 rounded-xl">
                 <p class="text-[11px] text-purple-700 dark:text-purple-300 font-bold leading-relaxed">
-                    <i class="fa-solid fa-truck-fast mr-1"></i> လွှဲပြောင်းစာရင်း (Pending) အဖြစ် စတင်မှတ်တမ်းတင်ပါမည်။ ပစ္စည်းပို့ဆောင်ချိန်တွင် <b>Dispatch</b> နှိပ်မှသာ ထွက်ဆိုင်/ဂိုဒေါင်မှ စတော့နုတ်ပြီး၊ လက်ခံဆိုင်မှ <b>Receive</b> နှိပ်ချိန်တွင် ဝင်ဆိုင်စတော့သို့ ပေါင်းထည့်ပေးပါမည်။
+                    <i class="fa-solid fa-truck-fast mr-1"></i> လွှဲပြောင်းစာရင်း (<b>Pending</b>) အဖြစ် စတင်မှတ်တမ်းတင်ပါမည်။ ပစ္စည်းပို့ဆောင်ချိန်တွင် <b>ပို့မည် (Dispatch)</b> နှိပ်မှသာ ထွက်စတော့မှနုတ်ပြီး၊ လက်ခံချိန်တွင် ဝင်စတော့သို့ ပေါင်းထည့်ပေးပါမည်။
                 </p>
             </div>
 
@@ -261,10 +159,10 @@
 </div>
 
 <!-- ===================================================================== -->
-<!-- 3. Waste / Damage Modal                                               -->
+<!-- Modal 2: Waste / Damage Modal                                         -->
 <!-- ===================================================================== -->
 <div id="waste-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
         <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
             <div class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-box-open text-amber-400"></i>
@@ -275,7 +173,7 @@
             </button>
         </div>
 
-        <form id="waste-form" class="p-5 space-y-3.5">
+        <form id="waste-form" class="p-5 space-y-3.5 overflow-y-auto">
             <input type="hidden" id="waste-prod-id">
             <input type="hidden" id="waste-unit-cost">
 

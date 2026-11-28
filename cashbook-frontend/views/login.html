@@ -1,4 +1,4 @@
-<!-- cashbook-frontend/views/login.html -->
+<!-- cashbook-frontend/views/login.html (Version 4.4.0) -->
 
 <div class="min-h-screen w-full flex items-center justify-center bg-[#090d16] px-4 py-8 relative overflow-hidden">
     <!-- Ambient Background Glow -->
@@ -24,7 +24,7 @@
                 </svg>
             </div>
             <h1 class="text-xl sm:text-2xl font-extrabold text-white tracking-wide">မြကမ္ဘာစိုး ပိုးထည်တိုက်</h1>
-            <p class="text-xs text-emerald-400 mt-1 font-bold tracking-wide uppercase">POS & Multi-Store Garment ERP</p>
+            <p class="text-xs text-emerald-400 mt-1 font-bold tracking-wide uppercase">POS &amp; Multi-Store Garment ERP</p>
         </div>
 
         <!-- Error Notification Alert -->
@@ -46,7 +46,7 @@
                     <select id="login-user-select" required
                         class="w-full pl-11 pr-10 py-3 text-xs font-bold bg-[#0b0f19] border border-slate-700/80 text-white rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition cursor-pointer appearance-none">
                         <option value="" disabled selected>အသုံးပြုသူအမည် ရွေးချယ်ပါ</option>
-                        <optgroup label="🏢 Head Office (Admin & Finance)" class="bg-[#151e32] text-slate-400">
+                        <optgroup label="🏢 Head Office (Admin &amp; Finance)" class="bg-[#151e32] text-slate-400">
                             <option value="admin" class="text-white py-1">Admin</option>
                             <option value="finance" class="text-white py-1">Finance</option>
                         </optgroup>
@@ -64,11 +64,26 @@
                             <option value="cashier_sh3" class="text-white py-1">Shop 3 (Cashier)</option>
                             <option value="cashier_sh4" class="text-white py-1">Shop 4 (Cashier)</option>
                         </optgroup>
+                        <optgroup label="🏭 ဂိုဒေါင် / ဝန်ထမ်းအသစ်များ" class="bg-[#151e32] text-slate-400">
+                            <option value="__CUSTOM__" class="text-emerald-400 font-extrabold py-1">➕ အခြား Username ရိုက်ထည့်မည်...</option>
+                        </optgroup>
                     </select>
 
                     <span class="absolute inset-y-0 right-0 flex items-center pr-4 pointer-events-none transition-colors">
                         <i class="fa-solid fa-chevron-down text-xs"></i>
                     </span>
+                </div>
+            </div>
+
+            <!-- Custom Username Input (Shown when __CUSTOM__ selected) -->
+            <div id="login-custom-username-wrap" class="hidden">
+                <label for="login-custom-username" class="block text-xs font-bold text-slate-300 mb-1.5">Username ရိုက်ထည့်ပါ</label>
+                <div class="relative text-slate-400 focus-within:text-emerald-400">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none transition-colors">
+                        <i class="fa-solid fa-id-badge text-sm"></i>
+                    </span>
+                    <input type="text" id="login-custom-username" autocomplete="username" placeholder="ဥပမာ - warehouse_mgr"
+                        class="w-full pl-11 pr-4 py-3 text-xs font-mono font-bold bg-[#0b0f19] border border-slate-700/80 text-white placeholder-slate-500 rounded-2xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition" />
                 </div>
             </div>
 
@@ -96,9 +111,9 @@
             </button>
         </form>
 
-        <!-- System Footer (Spec 9.2: Version 4.1.0) -->
+        <!-- System Footer -->
         <div class="mt-7 pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-bold text-slate-400">
-            <span class="font-mono">Version 4.1.0</span>
+            <span class="font-mono">Version 4.4.0</span>
             <span class="flex items-center gap-2 text-emerald-400">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 <span>Cloudflare D1 Online</span>

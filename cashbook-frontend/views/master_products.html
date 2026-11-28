@@ -1,20 +1,33 @@
-<!-- cashbook-frontend/views/master_products.html (Version 4.2.0) -->
+<!-- cashbook-frontend/views/master_products.html (Version 4.3.0 - Central Product Master Catalog) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
     <!-- Top Filter & Action Toolbar (Standardized Pro Layout) -->
     <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
         
-        <!-- ဘယ်ဘက်ခြမ်း: Category Dropdown + Search Box -->
-        <div class="flex items-center gap-3 flex-1 min-w-[280px]">
-            <div class="relative w-44 md:w-48 shrink-0">
+        <!-- ဘယ်ဘက်ခြမ်း: Shop Category (Stock/Yarn), Category Dropdown + Search Box -->
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+            <!-- 1. Shop Category Filter -->
+            <div class="relative w-40 shrink-0">
                 <i class="fa-solid fa-layer-group text-blue-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <select id="master-shop-cat-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none shadow-sm">
+                    <option value="">အုပ်စု အားလုံး</option>
+                    <option value="stock">အထည် (Stock)</option>
+                    <option value="yarn">ချည် (Yarn)</option>
+                </select>
+                <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+
+            <!-- 2. Category Dropdown -->
+            <div class="relative w-40 shrink-0">
+                <i class="fa-solid fa-tags text-emerald-500 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
                 <select id="master-category-filter" class="w-full pl-8 pr-7 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 text-slate-800 dark:text-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer appearance-none shadow-sm">
                     <option value="">အမျိုးအစား အားလုံး</option>
                 </select>
                 <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
             </div>
 
-            <div class="relative flex-1 max-w-md">
+            <!-- 3. Search Box -->
+            <div class="relative flex-1 min-w-[200px] max-w-md">
                 <i class="fa-solid fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                 <input type="text" id="master-search" placeholder="ကုတ် / Barcode / အထည်အမည် / အဆင် ရှာဖွေရန်..."
                     class="w-full pl-9 pr-4 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white transition shadow-sm">
@@ -42,23 +55,24 @@
 
             <button type="button" id="btn-add-master-product" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl shadow-md shadow-blue-600/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
                 <i class="fa-solid fa-plus text-xs"></i>
-                <span>Add New</span>
+                <span>Add Product Master</span>
             </button>
         </div>
     </div>
 
-    <!-- Master Products Table (11 Columns - Flat Design) -->
+    <!-- Master Products Table (12 Columns - Clean Flat Design) -->
     <div class="flex-1 overflow-x-auto overflow-y-auto relative">
-        <table class="w-full text-left border-collapse min-w-[1340px]">
+        <table class="w-full text-left border-collapse min-w-[1450px]">
             <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
                 <tr class="h-11">
                     <th class="py-2.5 px-3 w-12 text-center">NO</th>
                     <th class="py-2.5 px-3 w-28 text-left">BARCODE</th>
+                    <th class="py-2.5 px-3 w-28 text-center">SHOP CATEGORY</th>
                     <th class="py-2.5 px-4 w-32 text-left">CATEGORY</th>
                     <th class="py-2.5 px-4 min-w-[180px] text-left">ITEM NAME</th>
-                    <th class="py-2.5 px-3 w-20 text-left">UNIT</th>
+                    <th class="py-2.5 px-3 w-20 text-center">UNIT</th>
                     <th class="py-2.5 px-3 w-24 text-left">COLOR</th>
-                    <th class="py-2.5 px-4 w-28 text-center">TOTAL QTY</th>
+                    <th class="py-2.5 px-4 w-28 text-center text-blue-600 dark:text-blue-400">TOTAL STOCK</th>
                     <th class="py-2.5 px-4 w-28 text-right">PURCHASE</th>
                     <th class="py-2.5 px-4 w-28 text-right">WHOLESALE</th>
                     <th class="py-2.5 px-4 w-28 text-right">RETAIL</th>
@@ -70,7 +84,7 @@
             
             <tbody id="master-table-body">
                 <tr>
-                    <td colspan="11" class="p-16 text-center text-slate-400">
+                    <td colspan="12" class="p-16 text-center text-slate-400">
                         <i class="fa-solid fa-boxes-packing fa-spin text-2xl mb-3 text-blue-500"></i>
                         <div class="font-bold text-xs">ဗဟိုကုန်ပစ္စည်းစာရင်း ဆွဲယူနေပါသည်...</div>
                     </td>
@@ -84,7 +98,7 @@
 </div>
 
 <!-- ===================================================================== -->
-<!-- Add / Edit Master Product Modal (Auto SKU + Optional Opening Stock)   -->
+<!-- Add / Edit Master Product Modal (No Opening Clutter, Clean Catalog)   -->
 <!-- ===================================================================== -->
 <div id="master-product-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
@@ -103,16 +117,14 @@
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်ကုတ် (SKU)</label>
-                    <input type="text" id="master-prod-sku" placeholder="အလွတ်ထားပါက Auto (SLK-0001)" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Shop Category *</label>
+                    <div class="relative">
+                        <select id="master-prod-shop-category" required class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+                            <option value="stock" selected>Stock (အထည်)</option>
+                            <option value="yarn">Yarn (ချည်)</option>
+                        </select>
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
-                    <input type="text" id="master-prod-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အမျိုးအစား (Category) *</label>
                     <input type="text" id="master-prod-category" required list="master-category-suggestions" placeholder="ပုဆိုး / လုံချည် / အင်္ကျီ / ချည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -120,18 +132,30 @@
                         <option value="ပုဆိုး"><option value="လုံချည်"><option value="အင်္ကျီ"><option value="ပိတ်စ"><option value="ပိုးထည်"><option value="ချည်">
                     </datalist>
                 </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ပစ္စည်းအမည် (Item Name) *</label>
+                <input type="text" id="master-prod-name" required placeholder="ဥပမာ - ကချင်ရိုးရာပိုးထည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်အမည် (Item Name) *</label>
-                    <input type="text" id="master-prod-name" required placeholder="ဥပမာ - ကချင်ပိုးထည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">အထည်ကုတ် (SKU)</label>
+                    <input type="text" id="master-prod-sku" placeholder="အလွတ်ထားပါက Auto (SLK-0001 / YN-0001)" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
+                    <input type="text" id="master-prod-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
             </div>
 
             <div class="grid grid-cols-3 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဆိုက် / ယူနစ် (Unit)</label>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ဆိုက် / ယူနစ် (Unit) *</label>
                     <input type="text" id="master-prod-size" list="master-unit-suggestions" value="ထည်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <datalist id="master-unit-suggestions">
-                        <option value="ထည်"><option value="ပေါင်"><option value="လိပ်"><option value="စုံ"><option value="Free Size"><option value="S"><option value="M"><option value="L"><option value="XL">
+                        <option value="ထည်"><option value="ပေါင်"><option value="လိပ်"><option value="စုံ"><option value="Free Size">
                     </datalist>
                 </div>
                 <div>
@@ -158,29 +182,18 @@
                     <input type="number" id="master-prod-wholesale" required min="0" step="any" value="0" class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-blue-600 dark:text-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
             </div>
-
-            <div class="grid grid-cols-3 gap-3 pt-1">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Alert Qty</label>
-                    <input type="number" id="master-prod-alert-qty" min="0" step="any" value="5" placeholder="5"
-                        class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div>
-                    <label id="lbl-master-opening-stock" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ကနဦးလက်ကျန်</label>
-                    <input type="number" id="master-prod-opening-stock" min="0" step="any" value="0"
-                        class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                </div>
-                <div id="master-opening-branch-wrap">
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ထည့်မည့် ဆိုင်/ဂိုဒေါင်</label>
-                    <select id="master-prod-opening-branch" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-2.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
-                        <!-- Dynamically loaded -->
-                    </select>
-                </div>
-            </div>
             
+            <div>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    စတော့နည်း သတိပေးချက် (Alert Qty)
+                </label>
+                <input type="number" id="master-prod-alert-qty" min="0" step="any" value="5" placeholder="5"
+                    class="w-full text-sm font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
             <div class="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/50 rounded-xl">
-                <p id="master-prod-hint" class="text-[11px] text-blue-700 dark:text-blue-400 font-bold leading-relaxed">
-                    <i class="fa-solid fa-circle-info mr-1"></i> SKU / Barcode အလွတ်ထားပါက Auto (<b>SLK-0001</b> Code-128) ထုတ်ပေးပါမည်။ ဈေးနှုန်းပြင်ဆင်ပါက ဆိုင်ခွဲအားလုံး၌ တစ်ပြိုင်နက် သက်ရောက်မည်ဖြစ်ပါသည်။
+                <p class="text-[11px] text-blue-700 dark:text-blue-400 font-bold leading-relaxed">
+                    <i class="fa-solid fa-circle-info mr-1"></i> ဗဟိုကုန်ပစ္စည်း Master သည် ဆိုင်ခွဲအားလုံးအတွက် ပစ္စည်းအမည်နှင့် ဈေးနှုန်းသတ်မှတ်ရန် ဖြစ်ပါသည်။ ဆိုင်ခွဲအလိုက် ကနဦးလက်ကျန်ကို <b>Opening Stock</b> Menu တွင် သွင်းယူပါ။
                 </p>
             </div>
 

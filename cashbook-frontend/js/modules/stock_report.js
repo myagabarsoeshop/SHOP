@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/modules/stock_report.js  
-// 12-MONTH LEDGER-RECONSTRUCTED STOCK REPORT & ADJUSTMENT VALUATION MODULE
-// Version: 4.1.0 (Spec Section 6.2 Adjustment Value & Section 7 Movement Report)
+// FILE: cashbook-frontend/js/modules/stock_report.js
+// 12-MONTH LEDGER-RECONSTRUCTED STOCK REPORT (WAREHOUSE/SHOPS, GARMENT/YARN & OPENING)
+// Version: 4.2.0 (Adds OPENING Column, Warehouse vs Shops & Garments vs Yarns Filters)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -53,6 +53,12 @@ function bindEvents() {
         fetchReportData();
     });
 
+    document.getElementById("sr-group-select")?.addEventListener("change", () => {
+        const catSel = document.getElementById("sr-category-select");
+        if (catSel) catSel.value = "";
+        fetchReportData();
+    });
+
     document.getElementById("sr-year-select")?.addEventListener("change", (e) => {
         selectedYear = parseInt(e.target.value, 10);
         updateTableHeaderYears();
@@ -91,11 +97,19 @@ async function loadBranches() {
         const globalBranchId = state.getBranchId();
 
         if (state.canSwitchBranch()) {
-            select.innerHTML = `<option value="ALL">ဆိုင်ခွဲအားလုံး (All Branches)</option>`;
+            select.innerHTML = `
+                <option value="ALL">🏢 ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL)</option>
+                <option value="WAREHOUSE">🏭 ပင်မ ဂိုဒေါင်သီးသန့် (Warehouse)</option>
+                <option value="SHOPS">🏪 ဆိုင်ခွဲ ၅ ဆိုင် စုစုပေါင်း (Retail Shops)</option>
+            `;
             branchesList.forEach(b => {
                 const selected = String(globalBranchId) === String(b.id) ? "selected" : "";
-                select.innerHTML += `<option value="${ui.escapeHtml(b.id)}" ${selected}>${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code)})</option>`;
+                const icon = String(b.type || "").toLowerCase() === "warehouse" ? "🏭 " : "";
+                select.innerHTML += `<option value="${ui.escapeHtml(b.id)}" ${selected}>${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code)})</option>`;
             });
+            if (String(globalBranchId).toUpperCase() === "ALL") {
+                select.value = "ALL";
+            }
             select.disabled = false;
         } else {
             const lockedBranch = branchesList.find(b => Number(b.id) === Number(globalBranchId)) ||
@@ -120,6 +134,7 @@ function updateTableHeaderYears() {
         <th class="py-2.5 px-3 w-28 text-left">BARCODE</th>
         <th class="py-2.5 px-4 w-32 text-left">CATEGORY</th>
         <th class="py-2.5 px-4 min-w-[180px] text-left">ITEM NAME</th>
+        <th class="py-2.5 px-3 w-24 text-right text-cyan-600 dark:text-cyan-400">OPENING</th>
     `;
 
     MONTH_NAMES.forEach(m => {
@@ -139,15 +154,20 @@ function updateTableHeaderYears() {
 async function fetchReportData() {
     const tbody = document.getElementById("sr-table-body");
     if (tbody) {
-        tbody.innerHTML = `<tr><td colspan="21" class="p-16 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-emerald-500 text-2xl mb-3"></i><div class="font-bold text-xs">အစီရင်ခံစာ အချက်အလက်များ ဆွဲယူနေပါသည်...</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="22" class="p-16 text-center text-slate-400"><i class="fa-solid fa-spinner fa-spin text-emerald-500 text-2xl mb-3"></i><div class="font-bold text-xs">အစီရင်ခံစာ အချက်အလက်များ ဆွဲယူနေပါသည်...</div></td></tr>`;
     }
 
     const branchVal = document.getElementById("sr-branch-select")?.value || state.getBranchId();
+    const itemGroup = document.getElementById("sr-group-select")?.value || "all";
 
     try {
         updateTableHeaderYears();
 
-        const params = { year: selectedYear, branch_id: branchVal };
+        const params = {
+            year: selectedYear,
+            branch_id: branchVal,
+            item_group: itemGroup
+        };
         const res = await api.get("/reports/monthly-stock", params);
         rawReportData = res.data || [];
 
@@ -155,7 +175,7 @@ async function fetchReportData() {
         filterAndRender();
     } catch (err) {
         if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="21" class="p-12 text-center text-rose-500 font-bold text-xs">စာရင်းဆွဲယူ၍ မရပါ (${ui.escapeHtml(err.message)})</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="22" class="p-12 text-center text-rose-500 font-bold text-xs">စာရင်းဆွဲယူ၍ မရပါ (${ui.escapeHtml(err.message)})</td></tr>`;
         }
     }
 }
@@ -173,15 +193,18 @@ function populateCategoryDropdown(data) {
 }
 
 function updateStockReportKPIs(data) {
+    const canViewCost = state.canViewCost();
     const totalCurrentStock = data.reduce((sum, item) => sum + Number(item.current_balance || 0), 0);
-    const totalStockValue = data.reduce((sum, item) => sum + Math.round(Number(item.current_balance || 0) * Number(item.cost_price || 0)), 0);
+    const totalStockValue = canViewCost
+        ? data.reduce((sum, item) => sum + Math.round(Number(item.current_balance || 0) * Number(item.cost_price || 0)), 0)
+        : 0;
     const totalInbound = data.reduce((sum, item) => sum + Number(item.total_in || 0), 0);
     const totalOutbound = data.reduce((sum, item) => sum + Number(item.total_out || 0), 0);
 
     setKPI(1, "Total Stock", totalCurrentStock, "fa-boxes-stacked", "emerald");
-    setKPI(2, "Stock Value", totalStockValue, "fa-sack-dollar", "blue");
-    setKPI(3, "Total In", totalInbound, "fa-dolly", "purple");
-    setKPI(4, "Total Out", totalOutbound, "fa-truck-ramp-box", "amber");
+    setKPI(2, "Stock Value", canViewCost ? totalStockValue : "-", "fa-sack-dollar", "blue");
+    setKPI(3, "Total In (Purchases/Trf)", totalInbound, "fa-dolly", "purple");
+    setKPI(4, "Total Out (Sales/Trf)", totalOutbound, "fa-truck-ramp-box", "amber");
 }
 
 function filterAndRender() {
@@ -206,15 +229,17 @@ function renderTable(list) {
     tbody.innerHTML = "";
 
     const tfoot = document.getElementById("sr-table-foot");
+    const canViewCost = state.canViewCost();
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="21" class="p-16 text-center text-slate-400 font-bold text-xs"><i class="fa-solid fa-chart-column text-3xl mb-3 opacity-30"></i><div>စတော့မှတ်တမ်း မတွေ့ရှိပါ</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="22" class="p-16 text-center text-slate-400 font-bold text-xs"><i class="fa-solid fa-chart-column text-3xl mb-3 opacity-30"></i><div>စတော့မှတ်တမ်း မတွေ့ရှိပါ</div></td></tr>`;
         if (tfoot) tfoot.innerHTML = "";
         pagination.renderControls("stock-report-pagination");
         return;
     }
 
     const monthlyTotals = Array(13).fill(0);
+    let sumOpening = 0;
     let sumIn = 0;
     let sumOut = 0;
     let sumAdjVal = 0;
@@ -222,13 +247,15 @@ function renderTable(list) {
     let sumVal = 0;
 
     list.forEach(item => {
+        const openingBal = Number(item.opening_stock ?? item.opening_balance ?? 0);
         const currentBal = Number(item.current_balance || 0);
-        const costPrice = Number(item.cost_price || 0);
-        const valuation = Math.round(currentBal * costPrice);
+        const costPrice = canViewCost ? Number(item.cost_price || 0) : 0;
+        const valuation = canViewCost ? Math.round(currentBal * costPrice) : 0;
         const totalIn = Number(item.total_in || 0);
         const totalOut = Number(item.total_out || 0);
-        const adjVal = Number(item.adjustment_net_value || 0);
+        const adjVal = canViewCost ? Number(item.adjustment_net_value || 0) : 0;
 
+        sumOpening += openingBal;
         sumIn += totalIn;
         sumOut += totalOut;
         sumAdjVal += adjVal;
@@ -248,12 +275,13 @@ function renderTable(list) {
         const tr = document.createElement("tr");
         tr.className = "hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap";
 
+        const openingBal = Number(item.opening_stock ?? item.opening_balance ?? 0);
         const currentBal = Number(item.current_balance || 0);
-        const costPrice = Number(item.cost_price || 0);
-        const valuation = Math.round(currentBal * costPrice);
+        const costPrice = canViewCost ? Number(item.cost_price || 0) : 0;
+        const valuation = canViewCost ? Math.round(currentBal * costPrice) : 0;
         const totalIn = Number(item.total_in || 0);
         const totalOut = Number(item.total_out || 0);
-        const adjVal = Number(item.adjustment_net_value || 0);
+        const adjVal = canViewCost ? Number(item.adjustment_net_value || 0) : 0;
         const adjQty = Number(item.adjustment_in_qty || 0) - Number(item.adjustment_out_qty || 0);
 
         let rowHtml = `
@@ -261,6 +289,9 @@ function renderTable(list) {
             <td class="py-2 px-3 text-left font-mono text-xs font-semibold text-slate-600 dark:text-slate-400 w-28 truncate" title="${ui.escapeHtml(item.barcode || item.sku || "-")}">${ui.escapeHtml(item.barcode || item.sku || "-")}</td>
             <td class="py-2 px-4 text-left text-xs font-bold text-emerald-600 dark:text-emerald-400 w-32 truncate" title="${ui.escapeHtml(item.category || "-")}">${ui.escapeHtml(item.category || "-")}</td>
             <td class="py-2 px-4 text-left text-xs font-extrabold text-slate-900 dark:text-slate-100 min-w-[180px] truncate" title="${ui.escapeHtml(item.item_name || "-")}">${ui.escapeHtml(item.item_name || "-")}</td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-xs ${openingBal === 0 ? "text-slate-300 dark:text-slate-600" : "text-cyan-600 dark:text-cyan-400"} w-24">
+                ${openingBal === 0 ? "-" : openingBal.toLocaleString()}
+            </td>
         `;
 
         for (let m = 1; m <= 12; m++) {
@@ -273,7 +304,7 @@ function renderTable(list) {
         }
 
         const adjColor = adjVal === 0 ? "text-slate-400" : (adjVal > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400");
-        const adjDisplay = adjVal === 0 ? "-" : `${adjVal > 0 ? "+" : ""}${adjVal.toLocaleString()}`;
+        const adjDisplay = !canViewCost ? "-" : (adjVal === 0 ? "-" : `${adjVal > 0 ? "+" : ""}${adjVal.toLocaleString()}`);
 
         rowHtml += `
             <td class="py-2 px-3.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs w-24">
@@ -289,7 +320,7 @@ function renderTable(list) {
                 ${currentBal.toLocaleString()}
             </td>
             <td class="py-2 px-4 text-right font-mono font-black text-amber-600 dark:text-amber-400 text-sm w-36">
-                ${valuation.toLocaleString()}
+                ${canViewCost ? valuation.toLocaleString() : "-"}
             </td>
         `;
 
@@ -302,6 +333,9 @@ function renderTable(list) {
             <tr class="h-11">
                 <td colspan="4" class="py-2.5 px-4 text-center tracking-wide font-black uppercase text-xs text-slate-500 dark:text-slate-400">
                     Total Summary (${list.length} Items)
+                </td>
+                <td id="sr-grand-opening" class="py-2.5 px-3 text-right font-mono font-black text-cyan-600 dark:text-cyan-400 text-sm">
+                    ${sumOpening.toLocaleString()}
                 </td>
         `;
 
@@ -323,13 +357,13 @@ function renderTable(list) {
                     -${sumOut.toLocaleString()}
                 </td>
                 <td id="sr-grand-adj" class="py-2.5 px-3.5 text-right font-mono font-black ${sumAdjColor} text-sm">
-                    ${sumAdjVal === 0 ? "0" : (sumAdjVal > 0 ? "+" : "") + sumAdjVal.toLocaleString()}
+                    ${!canViewCost ? "-" : (sumAdjVal === 0 ? "0" : (sumAdjVal > 0 ? "+" : "") + sumAdjVal.toLocaleString())}
                 </td>
                 <td id="sr-grand-stock" class="py-2.5 px-3.5 text-right font-mono font-black text-blue-600 dark:text-blue-400 text-sm">
                     ${sumBal.toLocaleString()}
                 </td>
                 <td id="sr-grand-value" class="py-2.5 px-4 text-right font-mono font-black text-amber-600 dark:text-amber-400 text-sm">
-                    ${sumVal.toLocaleString()}
+                    ${canViewCost ? sumVal.toLocaleString() : "-"}
                 </td>
             </tr>
         `;
@@ -345,22 +379,28 @@ function exportStockReportToCSV() {
         return ui.toast.warning("ထုတ်ယူရန် အချက်အလက် မရှိသေးပါ။");
     }
 
+    const canViewCost = state.canViewCost();
+    const branchVal = document.getElementById("sr-branch-select")?.value || "ALL";
+    const groupVal = document.getElementById("sr-group-select")?.value || "all";
     const shortYear = String(selectedYear).slice(-2);
-    let csv = `NO,BARCODE,CATEGORY,ITEM NAME,`;
+
+    let csv = `NO,BARCODE,CATEGORY,ITEM NAME,OPENING,`;
     MONTH_NAMES.forEach(m => { csv += `${m} '${shortYear},`; });
     csv += `TOTAL IN,TOTAL OUT,ADJUSTMENT VALUE,BALANCE,COST PRICE,STOCK VALUE\n`;
 
     dataToExport.forEach((item, idx) => {
+        const opening = Number(item.opening_stock ?? item.opening_balance ?? 0);
         const bal = Number(item.current_balance || 0);
-        const cost = Number(item.cost_price || 0);
-        const val = Math.round(bal * cost);
-        const adjVal = Number(item.adjustment_net_value || 0);
+        const cost = canViewCost ? Number(item.cost_price || 0) : 0;
+        const val = canViewCost ? Math.round(bal * cost) : 0;
+        const adjVal = canViewCost ? Number(item.adjustment_net_value || 0) : 0;
 
         const row = [
             idx + 1,
             ui.escapeCsv(item.barcode || item.sku),
             ui.escapeCsv(item.category),
-            ui.escapeCsv(item.item_name)
+            ui.escapeCsv(item.item_name),
+            opening
         ];
 
         for (let m = 1; m <= 12; m++) {
@@ -382,7 +422,7 @@ function exportStockReportToCSV() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `Stock_Report_${selectedYear}.csv`;
+    link.download = `Stock_Report_${selectedYear}_${branchVal}_${groupVal}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

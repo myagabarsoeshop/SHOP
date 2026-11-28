@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/opening_stock.js
 // DEDICATED OPENING STOCK MODULE (ADDITIVE MULTI-BATCH, AUTO SKU & SHOP MAPPING)
-// Version: 4.3.0 (Dedicated 16-Column View, Stock/Yarn Split, CSV Import & Export)
+// Version: 4.3.0 (Fixed: Branch Filter Defaults to ALL Branches & Warehouse)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -170,11 +170,13 @@ async function loadBranches() {
     const importBranchSelect = document.getElementById("os-import-default-branch");
 
     if (filterSelect) {
-        filterSelect.innerHTML = `<option value="ALL">🏢 ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL)</option>`;
+        filterSelect.innerHTML = `<option value="ALL" selected>🏢 ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL)</option>`;
         branchesList.forEach(b => {
             const icon = isWarehouseObj(b) ? "🏭 " : "";
             filterSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
         });
+        // အမြဲတမ်း ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL) ကို Default အဖြစ် အလိုအလျောက် သတ်မှတ်သည်
+        filterSelect.value = "ALL";
     }
 
     const populateSelection = (sel) => {
@@ -191,9 +193,11 @@ async function loadBranches() {
 
     const defaultTarget = state.getBranchId();
     if (defaultTarget !== "ALL") {
-        if (filterSelect) filterSelect.value = String(defaultTarget);
         if (entryBranchSelect) entryBranchSelect.value = String(defaultTarget);
         if (importBranchSelect) importBranchSelect.value = String(defaultTarget);
+    } else if (branchesList.length > 0) {
+        if (entryBranchSelect) entryBranchSelect.value = String(branchesList[0].id);
+        if (importBranchSelect) importBranchSelect.value = String(branchesList[0].id);
     }
 }
 
@@ -715,7 +719,6 @@ function processSelectedCsvFile(file) {
                 const cols = parseCsvLine(lines[i]);
                 if (cols.length < 4) continue;
 
-                // Support both 16-Column Export format and Custom Simplified templates
                 const is16Col = headerCols.includes("SHOP CATEGORY") || headerCols.includes("CURRENT STOCK") || headerCols.includes("OPENING QTY");
 
                 if (is16Col) {
@@ -737,7 +740,6 @@ function processSelectedCsvFile(file) {
                     };
                     if (rowObj.item_name && rowObj.opening_qty > 0) rows.push(rowObj);
                 } else {
-                    // Fallback to stock balances import structure
                     const rowObj = {
                         sku: cols[0] || null,
                         barcode: cols[1] || null,

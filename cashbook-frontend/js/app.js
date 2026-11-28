@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/app.js
 // MAIN FRONTEND ROUTER, ROLE NAVIGATION GUARD, WAREHOUSE SHORTCUT & GLOBAL KPI
-// Version: 4.2.0 (Warehouse Location #6, POS Warehouse Lock & Cashier Stock Entry)
+// Version: 4.2.1 (Fixes Stock Balances vs Main Warehouse Shortcut Trap & Nav Sync)
 // =============================================================================
 
 import { state } from "./core/state.js";
@@ -65,6 +65,9 @@ const BRANCH_SCOPED_WRITE_VIEWS = new Set([
     "pos", "cashbook", "inventory", "purchases", "waste", "transfers", "yarn"
 ]);
 
+const SS_KEY_LAST_SHOP = "erp_last_non_wh_branch";
+const SS_KEY_VIA_WH = "erp_via_wh_shortcut";
+
 let currentActiveView = "dashboard";
 const viewTemplateCache = new Map();
 
@@ -75,23 +78,92 @@ function normalizeUserRole(rawRole) {
     return "cashier";
 }
 
+function isWarehouseObj(b) {
+    if (!b) return false;
+    return String(b.type || "").toLowerCase() === "warehouse" ||
+        String(b.code || "").toUpperCase() === "WH";
+}
+
 function getWarehouseBranch() {
     const branches = Array.isArray(state.branches) ? state.branches : [];
-    return branches.find(
-        b => String(b.type || "").toLowerCase() === "warehouse" || String(b.code || "").toUpperCase() === "WH"
-    ) || null;
+    return branches.find(b => isWarehouseObj(b)) || null;
 }
 
 function isCurrentLocationWarehouse() {
     if (String(state.currentBranch?.id || "").toUpperCase() === "ALL") return false;
-    const directType = String(state.currentBranch?.type || "").toLowerCase();
-    const directCode = String(state.currentBranch?.code || "").toUpperCase();
-    if (directType === "warehouse" || directCode === "WH") return true;
+    if (isWarehouseObj(state.currentBranch)) return true;
 
     const matched = (state.branches || []).find(
         b => Number(b.id) === Number(state.currentBranch?.id)
     );
-    return String(matched?.type || "").toLowerCase() === "warehouse" || String(matched?.code || "").toUpperCase() === "WH";
+    return isWarehouseObj(matched);
+}
+
+function rememberNonWarehouseBranch(branchObj) {
+    if (!branchObj) return;
+    if (isWarehouseObj(branchObj)) return;
+    try {
+        sessionStorage.setItem(SS_KEY_LAST_SHOP, JSON.stringify(branchObj));
+    } catch {
+        // Ignore storage error
+    }
+}
+
+function getRestoreBranch(options = {}) {
+    const { forbidAll = false } = options;
+    const branches = Array.isArray(state.branches) ? state.branches : [];
+    const nonWhBranches = branches.filter(b => !isWarehouseObj(b));
+
+    let saved = null;
+    try {
+        const raw = sessionStorage.getItem(SS_KEY_LAST_SHOP);
+        if (raw) saved = JSON.parse(raw);
+    } catch {
+        saved = null;
+    }
+
+    if (saved) {
+        const isAll = String(saved.id || "").toUpperCase() === "ALL";
+        if (isAll) {
+            if (!forbidAll && state.canSwitchBranch() && branches.length > 1) {
+                return saved;
+            }
+        } else if (!isWarehouseObj(saved)) {
+            const matched = nonWhBranches.find(b => Number(b.id) === Number(saved.id));
+            if (matched) return matched;
+        }
+    }
+
+    if (!forbidAll && state.canSwitchBranch() && nonWhBranches.length > 0) {
+        return nonWhBranches[0];
+    }
+    return nonWhBranches[0] || branches[0] || null;
+}
+
+function setViaWarehouseShortcut(flag) {
+    try {
+        if (flag) sessionStorage.setItem(SS_KEY_VIA_WH, "1");
+        else sessionStorage.removeItem(SS_KEY_VIA_WH);
+    } catch {
+        // Ignore
+    }
+}
+
+function isViaWarehouseShortcut() {
+    try {
+        return sessionStorage.getItem(SS_KEY_VIA_WH) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function applyBranchSelectionToTopbar(branchObj) {
+    if (!branchObj) return;
+    state.setBranch(branchObj);
+    const select = document.getElementById("global-branch-select");
+    if (select) {
+        select.value = String(branchObj.id);
+    }
 }
 
 function canAccessView(viewName) {
@@ -99,12 +171,12 @@ function canAccessView(viewName) {
     const allowedSet = ALLOWED_VIEWS_BY_ROLE[role] || ALLOWED_VIEWS_BY_ROLE.cashier;
     if (!allowedSet.has(viewName)) return false;
 
-    // Warehouse location cannot use Sale Counter (POS)
-    if (viewName === "pos" && isCurrentLocationWarehouse()) {
+    // Warehouse-assigned staff (who cannot switch branches) cannot access POS
+    if (viewName === "pos" && isCurrentLocationWarehouse() && !state.canSwitchBranch()) {
         return false;
     }
 
-    // Staff assigned to a retail shop shouldn't see Admin/Warehouse shortcut unless they are Admin/Finance or Warehouse staff
+    // Retail shop branch_manager shouldn't see Warehouse shortcut
     if (viewName === "warehouse" && role === "branch_manager" && !isCurrentLocationWarehouse()) {
         return false;
     }
@@ -141,6 +213,7 @@ function setupNavigation() {
     document.getElementById("btn-logout")?.addEventListener("click", async () => {
         const confirmed = await ui.confirm("စနစ်မှ အမှန်တကယ် ထွက်ခွာလိုပါသလား?", "warning");
         if (confirmed) {
+            setViaWarehouseShortcut(false);
             state.logout();
         }
     });
@@ -148,28 +221,57 @@ function setupNavigation() {
     document.querySelectorAll(".nav-item").forEach(btn => {
         btn.addEventListener("click", () => {
             const targetView = btn.dataset.view;
+
+            // 1. Clicking "Main Warehouse" shortcut
             if (targetView === "warehouse") {
                 const wh = getWarehouseBranch();
                 if (!wh) {
                     ui.toast?.("ပင်မ ဂိုဒေါင် (Main Warehouse) မတွေ့ရှိပါ", "warning");
                     return;
                 }
-                state.setBranch(wh);
-                const select = document.getElementById("global-branch-select");
-                if (select) select.value = String(wh.id);
-                setActiveNavButton("warehouse");
+                if (!isCurrentLocationWarehouse() && state.currentBranch) {
+                    rememberNonWarehouseBranch(state.currentBranch);
+                }
+                setViaWarehouseShortcut(true);
+                applyBranchSelectionToTopbar(wh);
                 navigateTo("inventory", { isWarehouseShortcut: true });
                 return;
             }
 
-            if (!canAccessView(targetView)) {
-                const msg = targetView === "pos" && isCurrentLocationWarehouse()
-                    ? "ပင်မ ဂိုဒေါင် (Main Warehouse) တွင် Sale Counter (POS) ရောင်းချခွင့် မရှိပါ"
-                    : "ဤစာမျက်နှာသို့ ဝင်ရောက်ခွင့် မရှိပါ";
-                ui.toast?.(msg, "warning");
+            // 2. Clicking "Stock Balances" while inside Main Warehouse shortcut -> restore shop/ALL
+            if (targetView === "inventory") {
+                if (isCurrentLocationWarehouse() && isViaWarehouseShortcut() && state.canSwitchBranch()) {
+                    const restoreTarget = getRestoreBranch({ forbidAll: false });
+                    if (restoreTarget) {
+                        applyBranchSelectionToTopbar(restoreTarget);
+                    }
+                }
+                setViaWarehouseShortcut(false);
+                navigateTo("inventory", { isWarehouseShortcut: false });
                 return;
             }
-            setActiveNavButton(targetView);
+
+            // 3. Clicking "Sale Counter (POS)" while Admin/Finance has Warehouse selected -> auto-switch to retail shop
+            if (targetView === "pos" && isCurrentLocationWarehouse()) {
+                if (state.canSwitchBranch()) {
+                    const shopBranch = getRestoreBranch({ forbidAll: true });
+                    if (shopBranch && !isWarehouseObj(shopBranch)) {
+                        setViaWarehouseShortcut(false);
+                        applyBranchSelectionToTopbar(shopBranch);
+                        ui.toast?.info(`Main Warehouse တွင် POS မရှိသဖြင့် ${shopBranch.name} သို့ ပြောင်းလဲပေးထားပါသည်`);
+                        navigateTo("pos");
+                        return;
+                    }
+                }
+                ui.toast?.("ပင်မ ဂိုဒေါင် (Main Warehouse) တွင် Sale Counter (POS) ရောင်းချခွင့် မရှိပါ", "warning");
+                return;
+            }
+
+            if (!canAccessView(targetView)) {
+                ui.toast?.("ဤစာမျက်နှာသို့ ဝင်ရောက်ခွင့် မရှိပါ", "warning");
+                return;
+            }
+
             navigateTo(targetView);
         });
     });
@@ -208,8 +310,8 @@ function setupTopKpiClickEvents() {
     }
 }
 
-function setActiveNavButton(viewName) {
-    const isWarehouseActive = isCurrentLocationWarehouse() && viewName === "inventory";
+function setActiveNavButton(viewName, options = {}) {
+    const isWarehouseActive = Boolean(options.isWarehouseShortcut) && viewName === "inventory";
 
     document.querySelectorAll(".nav-item").forEach(b => {
         const btnView = b.dataset.view;
@@ -301,7 +403,6 @@ async function loadBranches() {
             const assignedBranch = branches.find(b => Number(b.id) === Number(state.user?.branchId)) || branches[0];
             state.setBranch(assignedBranch);
         } else if (state.currentBranch && String(state.currentBranch.id).toUpperCase() !== "ALL") {
-            // Sync full branch metadata (including `type` = 'warehouse')
             const matched = branches.find(b => Number(b.id) === Number(state.currentBranch.id));
             if (matched) state.setBranch(matched);
         }
@@ -311,10 +412,14 @@ async function loadBranches() {
             state.setBranch(lockedBranch);
         }
 
+        if (state.currentBranch && !isWarehouseObj(state.currentBranch)) {
+            rememberNonWarehouseBranch(state.currentBranch);
+        }
+
         branches.forEach(b => {
             const opt = document.createElement("option");
             opt.value = String(b.id);
-            const prefix = String(b.type || "").toLowerCase() === "warehouse" ? "🏭 " : "";
+            const prefix = isWarehouseObj(b) ? "🏭 " : "";
             opt.textContent = `${prefix}${b.name} (${b.code})`;
             if (String(state.currentBranch?.id) === String(b.id)) {
                 opt.selected = true;
@@ -331,16 +436,22 @@ async function loadBranches() {
 
         select.onchange = (e) => {
             const val = e.target.value;
+            setViaWarehouseShortcut(false);
+
             if (val === "ALL" && canSelectAllBranches) {
-                state.setBranch({ id: "ALL", code: "ALL", name: "ဆိုင်ခွဲအားလုံး (ALL)" });
+                const allObj = { id: "ALL", code: "ALL", name: "ဆိုင်ခွဲအားလုံး (ALL)", type: "all" };
+                rememberNonWarehouseBranch(allObj);
+                state.setBranch(allObj);
                 navigateTo(currentActiveView);
                 return;
             }
             const b = branches.find(item => Number(item.id) === parseInt(val, 10));
             if (b) {
+                if (!isWarehouseObj(b)) {
+                    rememberNonWarehouseBranch(b);
+                }
                 state.setBranch(b);
-                // If switched to Warehouse while on POS, redirect to Inventory
-                if (String(b.type || "").toLowerCase() === "warehouse" && currentActiveView === "pos") {
+                if (isWarehouseObj(b) && currentActiveView === "pos") {
                     ui.toast?.info("ပင်မ ဂိုဒေါင် (Main Warehouse) တွင် POS မရှိသဖြင့် Stock Balances သို့ ပြောင်းလဲပေးထားပါသည်");
                     navigateTo("inventory");
                 } else {
@@ -483,13 +594,14 @@ export async function navigateTo(viewName, options = {}) {
         viewName = "dashboard";
     }
 
+    const isWhShortcut = Boolean(options.isWarehouseShortcut) && viewName === "inventory";
     currentActiveView = viewName;
-    setActiveNavButton(viewName);
+    setActiveNavButton(viewName, { isWarehouseShortcut: isWhShortcut });
 
     const container = document.getElementById("view-container");
     const titleEl = document.getElementById("topbar-page-title");
     if (titleEl) {
-        if (options.isWarehouseShortcut || (viewName === "inventory" && isCurrentLocationWarehouse())) {
+        if (isWhShortcut) {
             titleEl.textContent = VIEW_TITLES.warehouse;
         } else {
             titleEl.textContent = VIEW_TITLES[viewName] || "GARMENT ERP";

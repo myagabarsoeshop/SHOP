@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE 2 OF 5: cashbook-api/routes-inventory.js
-// PRODUCTS, BRANCHES, TRANSFERS (STATE MACHINE), WASTE, YARN, OPENING & ADJUSTMENTS
-// Version: 4.2.0 (Auto Code-128 SKU/Barcode, Direct Opening Stock & Draft Delete)
+// PRODUCTS, BRANCHES, DEDICATED OPENING STOCK, YARN, TRANSFERS, WASTE & ADJUSTMENTS
+// Version: 4.3.0 (Additive Multi-Batch Opening Stock, Stock/Yarn Routing & Auto SKU)
 // =============================================================================
 
 import {
@@ -15,6 +15,7 @@ import {
     can,
     requirePermission,
     resolveBranchId,
+    normalizeShopCategory,
     getCategoryPrefix,
     generateProductCodes,
     generateUniqueInvoice,
@@ -23,12 +24,10 @@ import {
     HIGH_VALUE_ADJUSTMENT_THRESHOLD_KYAT
 } from "./utils.js";
 
-/**
- * Helper to strip cost_price for Cashiers
- */
 function sanitizeProductForRole(productRow, canViewCost) {
     const clean = {
         ...productRow,
+        shop_category: normalizeShopCategory(productRow.shop_category, productRow.category),
         retail_price: roundKyat(productRow.retail_price || 0),
         wholesale_price: roundKyat(productRow.wholesale_price || 0),
         alert_quantity: roundQty(productRow.alert_quantity ?? 5),
@@ -41,6 +40,45 @@ function sanitizeProductForRole(productRow, canViewCost) {
         delete clean.cost_price;
     }
     return clean;
+}
+
+function buildProductSignature({ shopCategory, category, itemName, pattern, color, size }) {
+    return [
+        normalizeShopCategory(shopCategory, category),
+        String(category || "").trim().toLowerCase(),
+        String(itemName || "").trim().toLowerCase(),
+        String(pattern || "").trim().toLowerCase(),
+        String(color || "").trim().toLowerCase(),
+        String(size || "ထည်").trim().toLowerCase()
+    ].join("|");
+}
+
+function resolveRowBranchId(rawBranchInput, branchesList, fallbackBranchId = null) {
+    if (rawBranchInput !== undefined && rawBranchInput !== null && String(rawBranchInput).trim() !== "") {
+        const s = String(rawBranchInput).trim();
+        const lower = s.toLowerCase();
+
+        // Direct ID match
+        const byId = branchesList.find(b => String(b.id) === s);
+        if (byId) return Number(byId.id);
+
+        // Code match (MAIN, SH1..SH4, WH)
+        const byCode = branchesList.find(b => String(b.code || "").trim().toLowerCase() === lower);
+        if (byCode) return Number(byCode.id);
+
+        // Exact or partial Name match (including Warehouse aliases)
+        const byName = branchesList.find(b => {
+            const bName = String(b.name || "").trim().toLowerCase();
+            return bName === lower || bName.includes(lower) || lower.includes(bName);
+        });
+        if (byName) return Number(byName.id);
+
+        if (lower.includes("warehouse") || lower.includes("ဂိုဒေါင်") || lower === "wh") {
+            const wh = branchesList.find(b => String(b.type || "").toLowerCase() === "warehouse");
+            if (wh) return Number(wh.id);
+        }
+    }
+    return fallbackBranchId ? Number(fallbackBranchId) : null;
 }
 
 export async function handleInventoryRoutes(request, env, url, path, method, auth) {
@@ -72,12 +110,13 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
     }
 
     // =========================================================================
-    // 2. PRODUCTS MASTER & BRANCH INVENTORY (Auto Code-128 SKU/Barcode + Opening)
+    // 2. PRODUCTS MASTER & BRANCH INVENTORY (Supports ?shop_category=stock|yarn)
     // =========================================================================
     if (path === "/api/products" && method === "GET") {
         const requestedBranch = url.searchParams.get("branch_id");
         const resolvedBranch = resolveBranchId(auth, requestedBranch, { allowAllForAdmin: true });
         const categoryFilter = url.searchParams.get("category");
+        const shopCategoryParam = String(url.searchParams.get("shop_category") || "").trim().toLowerCase();
         const searchFilter = url.searchParams.get("q") || url.searchParams.get("search");
         const includeInactive = url.searchParams.get("include_inactive") === "1" && can(auth, "product.update");
 
@@ -86,6 +125,11 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
 
         if (!includeInactive) {
             whereClauses.push("p.is_active = 1");
+        }
+        if (shopCategoryParam === "stock") {
+            whereClauses.push("(COALESCE(p.shop_category, 'stock') = 'stock' AND LOWER(COALESCE(p.category, '')) NOT LIKE '%ချည်%' AND LOWER(COALESCE(p.category, '')) NOT LIKE '%yarn%')");
+        } else if (shopCategoryParam === "yarn") {
+            whereClauses.push("(COALESCE(p.shop_category, 'stock') = 'yarn' OR LOWER(COALESCE(p.category, '')) LIKE '%ချည်%' OR LOWER(COALESCE(p.category, '')) LIKE '%yarn%')");
         }
         if (categoryFilter && String(categoryFilter).trim() !== "") {
             whereClauses.push("p.category = ?");
@@ -105,7 +149,8 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         if (resolvedBranch === "ALL") {
             sql = `
                 SELECT 
-                    p.id, p.sku, p.barcode, p.category, p.item_name, p.pattern, p.size, p.color,
+                    p.id, p.sku, p.barcode, COALESCE(p.shop_category, 'stock') AS shop_category,
+                    p.category, p.item_name, p.pattern, p.size, p.color,
                     p.product_type, p.cost_price, p.retail_price, p.wholesale_price, p.alert_quantity,
                     p.is_active, p.created_at,
                     COALESCE(SUM(bi.quantity), 0) AS quantity
@@ -119,7 +164,8 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         } else {
             sql = `
                 SELECT 
-                    p.id, p.sku, p.barcode, p.category, p.item_name, p.pattern, p.size, p.color,
+                    p.id, p.sku, p.barcode, COALESCE(p.shop_category, 'stock') AS shop_category,
+                    p.category, p.item_name, p.pattern, p.size, p.color,
                     p.product_type, p.cost_price, p.retail_price, p.wholesale_price, p.alert_quantity,
                     p.is_active, p.created_at,
                     ? AS branch_id,
@@ -143,48 +189,34 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         const body = await request.json().catch(() => ({}));
         const category = String(body.category || "").trim();
         const itemName = String(body.item_name ?? body.itemName ?? "").trim();
+        const shopCategory = normalizeShopCategory(body.shop_category ?? body.shopCategory, category);
 
         if (!category || !itemName) {
             return errorResponse("ပစ္စည်းအမျိုးအစား (category) နှင့် ပစ္စည်းအမည် (item_name) မဖြစ်မနေ လိုအပ်ပါသည်", 400);
         }
 
-        const openingQty = roundQty(
-            body.opening_stock ?? body.openingStock ?? body.initial_stock ?? body.initialStock ?? body.quantity ?? 0
-        );
-        if (openingQty < 0) {
-            return errorResponse("ကနဦးလက်ကျန် (Opening Stock) သည် သုညအောက် မငယ်ရပါ", 400);
-        }
-
-        let targetBranchId = null;
-        if (openingQty > 0) {
-            targetBranchId = resolveBranchId(
-                auth,
-                body.branch_id ?? body.branchId ?? body.targetBranchId,
-                { isWrite: true, strictStaffCheck: true }
-            );
-        }
-
         const pattern = body.pattern && String(body.pattern).trim() !== "" ? String(body.pattern).trim() : null;
         const color = body.color && String(body.color).trim() !== "" ? String(body.color).trim() : null;
-        const size = body.size && String(body.size).trim() !== "" ? String(body.size).trim() : "ထည်";
+        const defaultUnit = shopCategory === "yarn" ? "ပေါင်" : "ထည်";
+        const size = body.size && String(body.size).trim() !== "" ? String(body.size).trim() : defaultUnit;
         const rawProdType = String(body.product_type ?? body.productType ?? "").toLowerCase();
         const productType = ["manufactured", "trading"].includes(rawProdType) ? rawProdType : "manufactured";
 
         const costPrice = roundKyat(body.cost_price ?? body.costPrice ?? 0);
         const retailPrice = roundKyat(body.retail_price ?? body.retailPrice ?? 0);
         const wholesalePrice = roundKyat(body.wholesale_price ?? body.wholesalePrice ?? retailPrice);
-        const alertQuantity = roundQty(body.alert_quantity ?? body.alertQuantity ?? 5);
+        const alertQuantity = roundQty(body.alert_quantity ?? body.alertQuantity ?? (shopCategory === "yarn" ? 10 : 5));
 
         if (costPrice < 0 || retailPrice < 0 || wholesalePrice < 0 || alertQuantity < 0) {
             return errorResponse("ဈေးနှုန်းနှင့် သတိပေးအရေအတွက်များသည် သုညအောက် မငယ်ရပါ", 400);
         }
 
-        // Auto-generate SKU & matching Code-128 Barcode (e.g. SLK-0001) if left blank
         const { sku, barcode } = await generateProductCodes(
             env.DB,
             category,
             body.sku,
-            body.barcode
+            body.barcode,
+            shopCategory
         );
 
         const dup = await env.DB.prepare(`
@@ -199,63 +231,31 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
 
         const res = await env.DB.prepare(`
             INSERT INTO products (
-                sku, barcode, category, item_name, pattern, size, color,
+                sku, barcode, shop_category, category, item_name, pattern, size, color,
                 product_type, cost_price, retail_price, wholesale_price, alert_quantity, is_active
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         `).bind(
-            sku, barcode, category, itemName, pattern, size, color,
+            sku, barcode, shopCategory, category, itemName, pattern, size, color,
             productType, costPrice, retailPrice, wholesalePrice, alertQuantity
         ).run();
 
         const newProductId = res.meta.last_row_id;
 
-        if (openingQty > 0 && targetBranchId) {
-            const today = getMyanmarTodayDate();
-            try {
-                await env.DB.batch([
-                    env.DB.prepare(`
-                        INSERT INTO branch_inventory (branch_id, product_id, quantity)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(branch_id, product_id) DO UPDATE SET
-                            quantity = branch_inventory.quantity + excluded.quantity,
-                            updated_at = CURRENT_TIMESTAMP
-                    `).bind(targetBranchId, newProductId, openingQty),
-                    createStockMovementStmt(env.DB, {
-                        branchId: targetBranchId,
-                        productId: newProductId,
-                        movementType: "OPENING",
-                        quantity: openingQty,
-                        effectiveDate: today,
-                        sourceTable: "products",
-                        sourceId: newProductId,
-                        reason: "Initial opening stock on product creation",
-                        createdBy: currentUserId,
-                        approvedBy: currentUserId
-                    })
-                ]);
-            } catch (err) {
-                await env.DB.prepare("DELETE FROM products WHERE id = ?").bind(newProductId).run().catch(() => {});
-                throw err;
-            }
-        }
-
         await logAudit(env.DB, {
-            branchId: targetBranchId || userBranchId,
+            branchId: userBranchId,
             userId: currentUserId,
             action: "CREATE_PRODUCT",
             tableName: "products",
             recordId: newProductId,
-            details: { sku, barcode, category, item_name: itemName, opening_stock: openingQty }
+            details: { sku, barcode, shop_category: shopCategory, category, item_name: itemName }
         });
 
         return jsonResponse({
             id: newProductId,
             sku,
             barcode,
-            opening_stock: openingQty,
-            message: openingQty > 0
-                ? `ပစ္စည်းအသစ် (${sku}) နှင့် ကနဦးလက်ကျန် (${openingQty}) သိမ်းဆည်းပြီးပါပြီ`
-                : `ပစ္စည်း Master (${sku}) သိမ်းဆည်းပြီးပါပြီ`
+            shop_category: shopCategory,
+            message: `ပစ္စည်း Master (${sku}) သိမ်းဆည်းပြီးပါပြီ`
         }, 201);
     }
 
@@ -269,7 +269,7 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
 
         if (body.quantity !== undefined || body.initial_stock !== undefined || body.initialStock !== undefined || body.opening_stock !== undefined || body.openingStock !== undefined) {
             return errorResponse(
-                "ပစ္စည်းအချက်အလက် ပြင်ဆင်ရာတွင် လက်ကျန်စတော့ (quantity) ကို တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။ Stock Adjustment စနစ်ကို အသုံးပြုပါ။",
+                "ပစ္စည်းအချက်အလက် ပြင်ဆင်ရာတွင် လက်ကျန်စတော့ (quantity) ကို တိုက်ရိုက်ပြင်ဆင်ခွင့် မရှိပါ။ Opening Stock သို့မဟုတ် Stock Adjustment စနစ်ကို အသုံးပြုပါ။",
                 400
             );
         }
@@ -283,6 +283,10 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
             return errorResponse("ပစ္စည်းအမျိုးအစားနှင့် အမည် မဖြစ်မနေ လိုအပ်ပါသည်", 400);
         }
 
+        const shopCategory = body.shop_category !== undefined || body.shopCategory !== undefined
+            ? normalizeShopCategory(body.shop_category ?? body.shopCategory, category)
+            : normalizeShopCategory(existing.shop_category, category);
+
         let sku = body.sku !== undefined
             ? (body.sku && String(body.sku).trim() !== "" ? String(body.sku).trim() : existing.sku)
             : existing.sku;
@@ -291,7 +295,7 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
             : existing.barcode;
 
         if (!sku || !barcode) {
-            const generated = await generateProductCodes(env.DB, category, sku, barcode);
+            const generated = await generateProductCodes(env.DB, category, sku, barcode, shopCategory);
             sku = generated.sku;
             barcode = generated.barcode;
         }
@@ -338,11 +342,11 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
 
         await env.DB.prepare(`
             UPDATE products SET
-                sku = ?, barcode = ?, category = ?, item_name = ?, pattern = ?, size = ?, color = ?,
+                sku = ?, barcode = ?, shop_category = ?, category = ?, item_name = ?, pattern = ?, size = ?, color = ?,
                 cost_price = ?, retail_price = ?, wholesale_price = ?, alert_quantity = ?
             WHERE id = ?
         `).bind(
-            sku, barcode, category, itemName, pattern, size, color,
+            sku, barcode, shopCategory, category, itemName, pattern, size, color,
             costPrice, retailPrice, wholesalePrice, alertQuantity, productId
         ).run();
 
@@ -352,10 +356,10 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
             action: "UPDATE_PRODUCT",
             tableName: "products",
             recordId: productId,
-            details: { sku, barcode, item_name: itemName, cost_price: costPrice, retail_price: retailPrice, wholesale_price: wholesalePrice }
+            details: { sku, barcode, shop_category: shopCategory, item_name: itemName, cost_price: costPrice, retail_price: retailPrice, wholesale_price: wholesalePrice }
         });
 
-        return jsonResponse({ sku, barcode, message: "ပစ္စည်းအချက်အလက် ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" });
+        return jsonResponse({ sku, barcode, shop_category: shopCategory, message: "ပစ္စည်းအချက်အလက် ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" });
     }
 
     if (path.startsWith("/api/products/") && method === "DELETE") {
@@ -393,13 +397,6 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
             return errorResponse("တစ်ကြိမ်လျှင် ပစ္စည်း အမျိုးအစား ၅၀၀ အထိသာ သွင်းယူနိုင်ပါသည်", 400);
         }
 
-        const rawBranch = body.branch_id ?? body.branchId;
-        const hasConcreteBranch = rawBranch !== undefined && rawBranch !== null && String(rawBranch).trim() !== "" && String(rawBranch).trim().toUpperCase() !== "ALL";
-        const targetBranchId = hasConcreteBranch
-            ? resolveBranchId(auth, rawBranch, { isWrite: true, strictStaffCheck: true })
-            : null;
-
-        // Preload existing codes & sequence counters for fast in-memory generation
         const [existingCodesRes, seqRowsRes] = await env.DB.batch([
             env.DB.prepare("SELECT sku, barcode FROM products WHERE sku IS NOT NULL OR barcode IS NOT NULL"),
             env.DB.prepare("SELECT prefix, last_seq FROM product_sequences")
@@ -417,8 +414,8 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         }
 
         const touchedPrefixes = new Set();
-        const nextAutoSku = (catName) => {
-            const prefix = getCategoryPrefix(catName);
+        const nextAutoSku = (catName, shopCat) => {
+            const prefix = getCategoryPrefix(catName, shopCat);
             let seq = seqMap.get(prefix) || 0;
             while (true) {
                 seq += 1;
@@ -433,7 +430,6 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         };
 
         const batch = [];
-        const today = getMyanmarTodayDate();
         let importedCount = 0;
 
         for (const r of rows) {
@@ -441,9 +437,10 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
             const itemName = String(r.item_name ?? r.itemName ?? "").trim();
             if (!category || !itemName) continue;
 
+            const shopCategory = normalizeShopCategory(r.shop_category ?? r.shopCategory, category);
             let sku = r.sku && String(r.sku).trim() !== "" ? String(r.sku).trim() : null;
             if (!sku) {
-                sku = nextAutoSku(category);
+                sku = nextAutoSku(category, shopCategory);
             } else {
                 usedCodes.add(sku);
             }
@@ -453,18 +450,19 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
 
             const pattern = r.pattern && String(r.pattern).trim() !== "" ? String(r.pattern).trim() : null;
             const color = r.color && String(r.color).trim() !== "" ? String(r.color).trim() : null;
-            const size = r.size && String(r.size).trim() !== "" ? String(r.size).trim() : "ထည်";
+            const defaultUnit = shopCategory === "yarn" ? "ပေါင်" : "ထည်";
+            const size = r.size && String(r.size).trim() !== "" ? String(r.size).trim() : defaultUnit;
             const costPrice = Math.max(0, roundKyat(r.cost_price ?? r.costPrice ?? 0));
             const retailPrice = Math.max(0, roundKyat(r.retail_price ?? r.retailPrice ?? 0));
             const wholesalePrice = Math.max(0, roundKyat(r.wholesale_price ?? r.wholesalePrice ?? retailPrice));
-            const alertQuantity = Math.max(0, roundQty(r.alert_quantity ?? r.alertQuantity ?? 5));
-            const initQty = Math.max(0, roundQty(r.quantity ?? r.opening_stock ?? r.openingStock ?? 0));
+            const alertQuantity = Math.max(0, roundQty(r.alert_quantity ?? r.alertQuantity ?? (shopCategory === "yarn" ? 10 : 5)));
 
             batch.push(
                 env.DB.prepare(`
-                    INSERT INTO products (sku, barcode, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price, alert_quantity, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    INSERT INTO products (sku, barcode, shop_category, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price, alert_quantity, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                     ON CONFLICT(sku) DO UPDATE SET
+                        shop_category = excluded.shop_category,
                         category = excluded.category,
                         item_name = excluded.item_name,
                         pattern = COALESCE(excluded.pattern, products.pattern),
@@ -474,38 +472,9 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
                         retail_price = excluded.retail_price,
                         wholesale_price = excluded.wholesale_price,
                         is_active = 1
-                `).bind(sku, barcode, category, itemName, pattern, size, color, costPrice, retailPrice, wholesalePrice, alertQuantity)
+                `).bind(sku, barcode, shopCategory, category, itemName, pattern, size, color, costPrice, retailPrice, wholesalePrice, alertQuantity)
             );
             importedCount += 1;
-
-            // If concrete branch selected & quantity > 0, record OPENING movement only if no movement exists yet for (branch, product)
-            if (targetBranchId && initQty > 0) {
-                const prodSubquery = `(SELECT id FROM products WHERE sku = ?)`;
-                batch.push(
-                    env.DB.prepare(`
-                        INSERT INTO branch_inventory (branch_id, product_id, quantity)
-                        SELECT ?, ${prodSubquery}, ?
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM stock_movements sm
-                            WHERE sm.branch_id = ? AND sm.product_id = ${prodSubquery}
-                        )
-                        ON CONFLICT(branch_id, product_id) DO UPDATE SET
-                            quantity = excluded.quantity,
-                            updated_at = CURRENT_TIMESTAMP
-                    `).bind(targetBranchId, sku, initQty, targetBranchId, sku),
-                    env.DB.prepare(`
-                        INSERT INTO stock_movements (
-                            branch_id, product_id, movement_type, quantity, effective_date,
-                            source_table, source_id, reason, created_by, approved_by, created_at
-                        )
-                        SELECT ?, ${prodSubquery}, 'OPENING', ?, ?, 'bulk_import', NULL, 'CSV bulk opening stock', ?, ?, CURRENT_TIMESTAMP
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM stock_movements sm
-                            WHERE sm.branch_id = ? AND sm.product_id = ${prodSubquery}
-                        )
-                    `).bind(targetBranchId, sku, initQty, today, currentUserId, currentUserId, targetBranchId, sku)
-                );
-            }
         }
 
         if (importedCount === 0) {
@@ -534,19 +503,17 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         }
 
         await logAudit(env.DB, {
-            branchId: targetBranchId || userBranchId,
+            branchId: userBranchId,
             userId: currentUserId,
             action: "BULK_IMPORT_PRODUCTS",
             tableName: "products",
             recordId: null,
-            details: { imported_count: importedCount, branch_id: targetBranchId }
+            details: { imported_count: importedCount }
         });
 
         return jsonResponse({
             importedCount,
-            message: targetBranchId
-                ? `ပစ္စည်း (${importedCount}) မျိုးနှင့် ကနဦးစတော့များ သွင်းယူပြီးပါပြီ`
-                : `ပစ္စည်း Master (${importedCount}) မျိုး အောင်မြင်စွာ သွင်းယူပြီးပါပြီ`
+            message: `ပစ္စည်း Master (${importedCount}) မျိုး အောင်မြင်စွာ သွင်းယူပြီးပါပြီ`
         }, 201);
     }
 
@@ -1017,7 +984,7 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
     }
 
     // =========================================================================
-    // 5. YARN INVENTORY & WEAVER ISSUE / RETURN
+    // 5. YARN INVENTORY & WEAVER ISSUE / RETURN (Strictly shop_category = 'yarn')
     // =========================================================================
     if (path === "/api/yarns" && method === "GET") {
         requirePermission(auth, "yarn.view");
@@ -1026,23 +993,27 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         const resolvedBranch = resolveBranchId(auth, requestedBranch, { allowAllForAdmin: true });
         const branchNum = resolvedBranch === "ALL" ? null : Number(resolvedBranch);
 
+        const yarnWhere = "(COALESCE(p.shop_category, 'stock') = 'yarn' OR LOWER(COALESCE(p.category, '')) LIKE '%ချည်%' OR LOWER(COALESCE(p.category, '')) LIKE '%yarn%')";
+
         const yarnSql = branchNum
             ? `
-                SELECT p.id, p.sku, p.barcode, p.category, p.item_name, p.pattern, p.color, p.size,
+                SELECT p.id, p.sku, p.barcode, COALESCE(p.shop_category, 'yarn') AS shop_category,
+                       p.category, p.item_name, p.pattern, p.color, p.size,
                        p.cost_price, p.retail_price, p.wholesale_price, p.alert_quantity,
                        COALESCE(bi.quantity, 0) AS quantity
                 FROM products p
                 LEFT JOIN branch_inventory bi ON p.id = bi.product_id AND bi.branch_id = ?
-                WHERE p.is_active = 1 AND (p.category = 'ချည်' OR p.category LIKE 'ချည်%')
+                WHERE p.is_active = 1 AND ${yarnWhere}
                 ORDER BY p.item_name ASC
             `
             : `
-                SELECT p.id, p.sku, p.barcode, p.category, p.item_name, p.pattern, p.color, p.size,
+                SELECT p.id, p.sku, p.barcode, COALESCE(p.shop_category, 'yarn') AS shop_category,
+                       p.category, p.item_name, p.pattern, p.color, p.size,
                        p.cost_price, p.retail_price, p.wholesale_price, p.alert_quantity,
                        COALESCE(SUM(bi.quantity), 0) AS quantity
                 FROM products p
                 LEFT JOIN branch_inventory bi ON p.id = bi.product_id
-                WHERE p.is_active = 1 AND (p.category = 'ချည်' OR p.category LIKE 'ချည်%')
+                WHERE p.is_active = 1 AND ${yarnWhere}
                 GROUP BY p.id
                 ORDER BY p.item_name ASC
             `;
@@ -1159,169 +1130,655 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
     }
 
     // =========================================================================
-    // 6. OPENING STOCK WORKFLOW (Direct Entry by Any Staff + Draft Delete)
+    // 6. DEDICATED OPENING STOCK MODULE API (Admin & Finance Only)
+    // Additive multi-batch entry + CSV Import + Auto SKU/Code-128 + Safe Edit/Del
     // =========================================================================
+
+    // 6.1 GET /api/opening-stock (Flat 16-column rows, newest on top!)
     if (path === "/api/opening-stock" && method === "GET") {
-        requirePermission(auth, "opening.view", "Opening Stock ကြည့်ရှုခွင့် မရှိပါ");
+        requirePermission(auth, "opening.view", "Opening Stock ကြည့်ရှုခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
 
         const requestedBranch = url.searchParams.get("branch_id");
         const resolvedBranch = resolveBranchId(auth, requestedBranch, { allowAllForAdmin: true });
-        const statusFilter = url.searchParams.get("status");
+        const shopCategoryParam = String(url.searchParams.get("shop_category") || "").trim().toLowerCase();
+        const categoryFilter = String(url.searchParams.get("category") || "").trim();
+        const searchFilter = String(url.searchParams.get("q") || url.searchParams.get("search") || "").trim();
 
-        const whereClauses = [];
+        const whereClauses = ["osc.status = 'approved'", "p.is_active = 1"];
         const bindings = [];
 
         if (resolvedBranch !== "ALL") {
             whereClauses.push("osc.branch_id = ?");
             bindings.push(Number(resolvedBranch));
         }
-        if (statusFilter && String(statusFilter).trim() !== "") {
-            whereClauses.push("osc.status = ?");
-            bindings.push(String(statusFilter).trim().toLowerCase());
+        if (shopCategoryParam === "stock" || shopCategoryParam === "yarn") {
+            whereClauses.push("COALESCE(p.shop_category, 'stock') = ?");
+            bindings.push(shopCategoryParam);
         }
-
-        const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+        if (categoryFilter) {
+            whereClauses.push("p.category = ?");
+            bindings.push(categoryFilter);
+        }
+        if (searchFilter) {
+            const like = `%${searchFilter}%`;
+            whereClauses.push("(p.sku LIKE ? OR p.barcode LIKE ? OR p.item_name LIKE ? OR p.category LIKE ? OR p.color LIKE ? OR b.name LIKE ?)");
+            bindings.push(like, like, like, like, like, like);
+        }
 
         const { results } = await env.DB.prepare(`
             SELECT 
-                osc.*,
-                b.name AS branch_name, b.code AS branch_code,
+                osi.id AS item_id,
+                osc.id AS count_id,
+                osc.as_of_date,
+                osc.branch_id,
+                b.name AS branch_name,
+                b.code AS branch_code,
+                b.type AS branch_type,
+                p.id AS product_id,
+                p.sku,
+                p.barcode,
+                COALESCE(p.shop_category, 'stock') AS shop_category,
+                p.category,
+                p.item_name,
+                p.pattern,
+                p.color,
+                p.size,
+                p.cost_price,
+                p.retail_price,
+                p.wholesale_price,
+                p.alert_quantity,
+                osi.quantity AS opening_qty,
+                COALESCE(bi.quantity, 0) AS current_stock,
                 cu.full_name AS created_by_name,
-                du.full_name AS decided_by_name,
-                (SELECT COUNT(id) FROM opening_stock_items osi WHERE osi.count_id = osc.id) AS item_count,
-                (SELECT COALESCE(SUM(quantity), 0) FROM opening_stock_items osi WHERE osi.count_id = osc.id) AS total_quantity
-            FROM opening_stock_counts osc
+                osc.notes,
+                osc.created_at
+            FROM opening_stock_items osi
+            JOIN opening_stock_counts osc ON osi.count_id = osc.id
             JOIN branches b ON osc.branch_id = b.id
+            JOIN products p ON osi.product_id = p.id
+            LEFT JOIN branch_inventory bi ON bi.branch_id = osc.branch_id AND bi.product_id = osi.product_id
             LEFT JOIN users cu ON osc.created_by = cu.id
-            LEFT JOIN users du ON osc.decided_by = du.id
-            ${whereSql}
-            ORDER BY osc.id DESC
+            WHERE ${whereClauses.join(" AND ")}
+            ORDER BY osi.id DESC, osc.id DESC
+            LIMIT 2000
         `).bind(...bindings).all();
 
-        return jsonResponse(results || []);
+        const rows = (results || []).map(r => ({
+            ...r,
+            shop_category: normalizeShopCategory(r.shop_category, r.category),
+            cost_price: canViewCost ? roundKyat(r.cost_price || 0) : 0,
+            retail_price: roundKyat(r.retail_price || 0),
+            wholesale_price: roundKyat(r.wholesale_price || 0),
+            opening_qty: roundQty(r.opening_qty || 0),
+            current_stock: roundQty(r.current_stock || 0)
+        }));
+
+        return jsonResponse(rows);
     }
 
-    if (path.startsWith("/api/opening-stock/") && path.split("/").filter(Boolean).length === 3 && method === "GET") {
-        requirePermission(auth, "opening.view");
-        const countId = Number(path.split("/").pop());
-        if (!countId) return errorResponse("ID မမှန်ကန်ပါ", 400);
-
-        const header = await env.DB.prepare(`
-            SELECT osc.*, b.name AS branch_name, b.code AS branch_code,
-                   cu.full_name AS created_by_name, du.full_name AS decided_by_name
-            FROM opening_stock_counts osc
-            JOIN branches b ON osc.branch_id = b.id
-            LEFT JOIN users cu ON osc.created_by = cu.id
-            LEFT JOIN users du ON osc.decided_by = du.id
-            WHERE osc.id = ?
-        `).bind(countId).first();
-
-        if (!header) return errorResponse("Opening Stock စာရွက် ရှာမတွေ့ပါ", 404);
-        if ((currentUserRole === "branch_manager" || currentUserRole === "cashier") && Number(header.branch_id) !== userBranchId) {
-            return errorResponse("အခြားဆိုင်ခွဲ၏ Opening Stock အား ကြည့်ရှုခွင့် မရှိပါ", 403);
-        }
-
-        const { results: items } = await env.DB.prepare(`
-            SELECT osi.id, osi.product_id, osi.quantity,
-                   p.sku, p.barcode, p.category, p.item_name, p.pattern, p.size, p.color,
-                   p.cost_price, p.is_active
-            FROM opening_stock_items osi
-            LEFT JOIN products p ON osi.product_id = p.id
-            WHERE osi.count_id = ?
-            ORDER BY p.category ASC, p.item_name ASC
-        `).bind(countId).all();
-
-        const sanitizedItems = (items || []).map(it => {
-            if (!canViewCost) {
-                const { cost_price, ...rest } = it;
-                return rest;
-            }
-            return it;
-        });
-
-        return jsonResponse({ ...header, items: sanitizedItems });
-    }
-
-    // Direct 1-Step Opening Stock Entry (No Approval Required - All Staff incl. Cashier)
-    if (path === "/api/opening-stock/direct" && method === "POST") {
-        requirePermission(auth, "opening.create", "ကနဦးစတော့ သွင်းခွင့် မရှိပါ");
+    // 6.2 POST /api/opening-stock/entry (Single Item Add New — Additive, Never Overwrites)
+    if (path === "/api/opening-stock/entry" && method === "POST") {
+        requirePermission(auth, "opening.create", "Opening Stock စာရင်းသွင်းခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
 
         const body = await request.json().catch(() => ({}));
         const branchId = resolveBranchId(auth, body.branch_id ?? body.branchId, { isWrite: true, strictStaffCheck: true });
-        const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date ?? body.asOfDate ?? "").trim())
-            ? String(body.as_of_date ?? body.asOfDate).trim()
+        const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date ?? body.asOfDate ?? body.date ?? "").trim())
+            ? String(body.as_of_date ?? body.asOfDate ?? body.date).trim()
             : getMyanmarTodayDate();
-        const notes = body.notes ? String(body.notes).trim() : "Direct Opening Stock Entry";
-        const rawItems = Array.isArray(body.items) ? body.items : [];
+        const openingQty = roundQty(body.opening_qty ?? body.openingQty ?? body.quantity ?? body.current_stock ?? 0);
 
-        const validItems = rawItems
-            .map(it => ({
-                product_id: Number(it.product_id ?? it.productId),
-                quantity: roundQty(it.quantity)
-            }))
-            .filter(it => it.product_id > 0 && it.quantity > 0);
-
-        if (validItems.length === 0) {
-            return errorResponse("အနည်းဆုံး ပစ္စည်း (၁) မျိုးတွင် ကနဦးလက်ကျန် (> 0) ထည့်သွင်းပေးပါ", 400);
+        if (openingQty <= 0) {
+            return errorResponse("ကနဦးလက်ကျန် အရေအတွက်သည် သုညထက် ကြီးရပါမည်", 400);
         }
 
-        // Check per-product whether stock_movements already exist for this (branchId, product_id)
-        const { results: existingMoved } = await env.DB.prepare(
-            "SELECT DISTINCT product_id FROM stock_movements WHERE branch_id = ?"
-        ).bind(branchId).all();
-        const movedProductIds = new Set((existingMoved || []).map(r => Number(r.product_id)));
+        const branchExists = await env.DB.prepare("SELECT id, name FROM branches WHERE id = ? AND is_active = 1").bind(branchId).first();
+        if (!branchExists) {
+            return errorResponse("ရွေးချယ်ထားသော ဆိုင်ခွဲ/ဂိုဒေါင် ရှာမတွေ့ပါ", 404);
+        }
 
-        const { results: activeProds } = await env.DB.prepare(
-            "SELECT id, item_name FROM products WHERE is_active = 1"
-        ).all();
-        const activeProdMap = new Map((activeProds || []).map(p => [Number(p.id), p.item_name]));
+        let targetProductId = Number(body.product_id ?? body.productId ?? 0);
+        let finalSku = body.sku && String(body.sku).trim() !== "" ? String(body.sku).trim() : null;
+        let finalBarcode = body.barcode && String(body.barcode).trim() !== "" ? String(body.barcode).trim() : null;
+        let shopCategory = normalizeShopCategory(body.shop_category ?? body.shopCategory, body.category);
 
-        for (const it of validItems) {
-            const pName = activeProdMap.get(it.product_id);
-            if (!pName) {
-                return errorResponse(`ပစ္စည်း (ID: ${it.product_id}) ရှာမတွေ့ပါ သို့မဟုတ် ပိတ်သိမ်းထားပါသည်`, 404);
+        if (targetProductId > 0) {
+            const existingProd = await env.DB.prepare(
+                "SELECT id, sku, barcode, shop_category, category FROM products WHERE id = ? AND is_active = 1"
+            ).bind(targetProductId).first();
+            if (!existingProd) {
+                return errorResponse("ရွေးချယ်ထားသော ပစ္စည်း Master ရှာမတွေ့ပါ", 404);
             }
-            if (movedProductIds.has(it.product_id)) {
-                return errorResponse(
-                    `"${pName}" တွင် ဤဆိုင်ခွဲ/ဂိုဒေါင်အတွက် စတော့မှတ်တမ်း ရှိပြီးသားဖြစ်သဖြင့် Opening Stock ထပ်ထည့်၍ မရပါ။ Stock Adjustment စနစ်မှ ပြင်ဆင်ပါ။`,
-                    400
-                );
+            finalSku = existingProd.sku;
+            finalBarcode = existingProd.barcode;
+            shopCategory = normalizeShopCategory(existingProd.shop_category, existingProd.category);
+        } else {
+            const category = String(body.category || "").trim();
+            const itemName = String(body.item_name ?? body.itemName ?? "").trim();
+            if (!category || !itemName) {
+                return errorResponse("အမျိုးအစား (Category) နှင့် ပစ္စည်းအမည် (Item Name) မဖြစ်မနေ လိုအပ်ပါသည်", 400);
+            }
+
+            const pattern = body.pattern && String(body.pattern).trim() !== "" ? String(body.pattern).trim() : null;
+            const color = body.color && String(body.color).trim() !== "" ? String(body.color).trim() : null;
+            const defaultUnit = shopCategory === "yarn" ? "ပေါင်" : "ထည်";
+            const size = body.size && String(body.size).trim() !== "" ? String(body.size).trim() : defaultUnit;
+
+            const costPrice = Math.max(0, roundKyat(body.cost_price ?? body.costPrice ?? 0));
+            const retailPrice = Math.max(0, roundKyat(body.retail_price ?? body.retailPrice ?? 0));
+            const wholesalePrice = Math.max(0, roundKyat(body.wholesale_price ?? body.wholesalePrice ?? retailPrice));
+            const alertQuantity = Math.max(0, roundQty(body.alert_quantity ?? body.alertQuantity ?? (shopCategory === "yarn" ? 10 : 5)));
+
+            // Try to match existing product first (by SKU/Barcode, or exact signature)
+            let matchedProd = null;
+            if (finalSku || finalBarcode) {
+                matchedProd = await env.DB.prepare(`
+                    SELECT id, sku, barcode, shop_category, cost_price, retail_price, wholesale_price
+                    FROM products
+                    WHERE is_active = 1 AND ((? IS NOT NULL AND sku = ?) OR (? IS NOT NULL AND barcode = ?))
+                    LIMIT 1
+                `).bind(finalSku, finalSku, finalBarcode, finalBarcode).first();
+            }
+
+            if (!matchedProd) {
+                const { results: sameCatProds } = await env.DB.prepare(`
+                    SELECT id, sku, barcode, shop_category, category, item_name, pattern, color, size, cost_price, retail_price, wholesale_price
+                    FROM products
+                    WHERE is_active = 1 AND LOWER(TRIM(item_name)) = LOWER(?) AND LOWER(TRIM(category)) = LOWER(?)
+                `).bind(itemName, category).all();
+
+                const targetSig = buildProductSignature({ shopCategory, category, itemName, pattern, color, size });
+                matchedProd = (sameCatProds || []).find(p =>
+                    buildProductSignature({
+                        shopCategory: p.shop_category,
+                        category: p.category,
+                        itemName: p.item_name,
+                        pattern: p.pattern,
+                        color: p.color,
+                        size: p.size
+                    }) === targetSig
+                ) || null;
+            }
+
+            if (matchedProd) {
+                targetProductId = Number(matchedProd.id);
+                finalSku = matchedProd.sku;
+                finalBarcode = matchedProd.barcode;
+                shopCategory = normalizeShopCategory(matchedProd.shop_category, category);
+
+                // Only fill missing (0) master prices if provided
+                const nextCost = Number(matchedProd.cost_price || 0) === 0 && costPrice > 0 ? costPrice : Number(matchedProd.cost_price || 0);
+                const nextRetail = Number(matchedProd.retail_price || 0) === 0 && retailPrice > 0 ? retailPrice : Number(matchedProd.retail_price || 0);
+                const nextWholesale = Number(matchedProd.wholesale_price || 0) === 0 && wholesalePrice > 0 ? wholesalePrice : Number(matchedProd.wholesale_price || 0);
+                if (nextCost !== Number(matchedProd.cost_price || 0) || nextRetail !== Number(matchedProd.retail_price || 0) || nextWholesale !== Number(matchedProd.wholesale_price || 0)) {
+                    await env.DB.prepare(
+                        "UPDATE products SET cost_price = ?, retail_price = ?, wholesale_price = ? WHERE id = ?"
+                    ).bind(nextCost, nextRetail, nextWholesale, targetProductId).run();
+                }
+            } else {
+                const codes = await generateProductCodes(env.DB, category, finalSku, finalBarcode, shopCategory);
+                finalSku = codes.sku;
+                finalBarcode = codes.barcode;
+
+                const prodIns = await env.DB.prepare(`
+                    INSERT INTO products (
+                        sku, barcode, shop_category, category, item_name, pattern, size, color,
+                        product_type, cost_price, retail_price, wholesale_price, alert_quantity, is_active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'manufactured', ?, ?, ?, ?, 1)
+                `).bind(
+                    finalSku, finalBarcode, shopCategory, category, itemName, pattern, size, color,
+                    costPrice, retailPrice, wholesalePrice, alertQuantity
+                ).run();
+
+                targetProductId = Number(prodIns.meta.last_row_id);
             }
         }
 
-        // Create approved opening_stock_counts header
-        const insRes = await env.DB.prepare(`
+        const notes = body.notes ? String(body.notes).trim() : "Opening Stock Entry";
+        const hdrRes = await env.DB.prepare(`
             INSERT INTO opening_stock_counts (
                 branch_id, status, as_of_date, created_by, submitted_at, decided_by, decided_at, notes
             ) VALUES (?, 'approved', ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, ?)
         `).bind(branchId, asOfDate, currentUserId, currentUserId, notes).run();
 
-        const countId = insRes.meta.last_row_id;
-        const batch = [];
+        const countId = Number(hdrRes.meta.last_row_id);
 
-        for (const it of validItems) {
-            batch.push(
+        try {
+            await env.DB.batch([
                 env.DB.prepare(`
                     INSERT INTO opening_stock_items (count_id, product_id, quantity)
                     VALUES (?, ?, ?)
-                    ON CONFLICT(count_id, product_id) DO UPDATE SET quantity = excluded.quantity
-                `).bind(countId, it.product_id, it.quantity),
+                `).bind(countId, targetProductId, openingQty),
                 env.DB.prepare(`
                     INSERT INTO branch_inventory (branch_id, product_id, quantity)
                     VALUES (?, ?, ?)
                     ON CONFLICT(branch_id, product_id) DO UPDATE SET
                         quantity = branch_inventory.quantity + excluded.quantity,
                         updated_at = CURRENT_TIMESTAMP
-                `).bind(branchId, it.product_id, it.quantity),
+                `).bind(branchId, targetProductId, openingQty),
                 createStockMovementStmt(env.DB, {
                     branchId,
-                    productId: it.product_id,
+                    productId: targetProductId,
                     movementType: "OPENING",
-                    quantity: it.quantity,
+                    quantity: openingQty,
                     effectiveDate: asOfDate,
                     sourceTable: "opening_stock_counts",
                     sourceId: countId,
-                    reason: `Direct Opening Stock #${countId}`,
+                    reason: `Opening Stock #${countId}`,
+                    createdBy: currentUserId,
+                    approvedBy: currentUserId
+                })
+            ]);
+        } catch (err) {
+            await env.DB.prepare("DELETE FROM opening_stock_counts WHERE id = ?").bind(countId).run().catch(() => {});
+            throw err;
+        }
+
+        await logAudit(env.DB, {
+            branchId,
+            userId: currentUserId,
+            action: "ADD_OPENING_STOCK_ENTRY",
+            tableName: "opening_stock_counts",
+            recordId: countId,
+            details: { branch_id: branchId, product_id: targetProductId, sku: finalSku, shop_category: shopCategory, quantity: openingQty, as_of_date: asOfDate }
+        });
+
+        return jsonResponse({
+            count_id: countId,
+            product_id: targetProductId,
+            sku: finalSku,
+            barcode: finalBarcode,
+            shop_category: shopCategory,
+            message: `${branchExists.name} ထဲသို့ Opening Stock (${finalSku} • ${openingQty}) ပေါင်းထည့်သိမ်းဆည်းပြီးပါပြီ`
+        }, 201);
+    }
+
+    // 6.3 POST /api/opening-stock/bulk (CSV Bulk Import — Additive, Never Overwrites!)
+    if (path === "/api/opening-stock/bulk" && method === "POST") {
+        requirePermission(auth, "opening.create", "Opening Stock CSV သွင်းခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
+
+        const body = await request.json().catch(() => ({}));
+        const rawRows = Array.isArray(body.items) ? body.items : [];
+        if (rawRows.length === 0) {
+            return errorResponse("သွင်းယူမည့် Opening Stock စာရင်း မပါဝင်ပါ", 400);
+        }
+        if (rawRows.length > 500) {
+            return errorResponse("တစ်ကြိမ်လျှင် အများဆုံး အတန်း ၅၀၀ အထိသာ သွင်းယူနိုင်ပါသည်", 400);
+        }
+
+        const defaultBranchRaw = body.default_branch_id ?? body.branch_id ?? body.branchId;
+        const defaultAsOfDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date ?? body.asOfDate ?? "").trim())
+            ? String(body.as_of_date ?? body.asOfDate).trim()
+            : getMyanmarTodayDate();
+
+        const [branchesRes, prodsRes, seqRowsRes] = await env.DB.batch([
+            env.DB.prepare("SELECT id, code, name, type FROM branches WHERE is_active = 1"),
+            env.DB.prepare("SELECT id, sku, barcode, shop_category, category, item_name, pattern, size, color, cost_price, retail_price, wholesale_price FROM products WHERE is_active = 1"),
+            env.DB.prepare("SELECT prefix, last_seq FROM product_sequences")
+        ]);
+
+        const branchesList = branchesRes.results || [];
+        const existingProds = prodsRes.results || [];
+        const defaultBranchId = resolveRowBranchId(defaultBranchRaw, branchesList, null);
+
+        const usedCodes = new Set();
+        const prodBySku = new Map();
+        const prodByBarcode = new Map();
+        const prodBySig = new Map();
+
+        for (const p of existingProds) {
+            if (p.sku) {
+                usedCodes.add(String(p.sku).trim());
+                prodBySku.set(String(p.sku).trim().toLowerCase(), p);
+            }
+            if (p.barcode) {
+                usedCodes.add(String(p.barcode).trim());
+                prodByBarcode.set(String(p.barcode).trim().toLowerCase(), p);
+            }
+            const sig = buildProductSignature({
+                shopCategory: p.shop_category,
+                category: p.category,
+                itemName: p.item_name,
+                pattern: p.pattern,
+                color: p.color,
+                size: p.size
+            });
+            if (!prodBySig.has(sig)) {
+                prodBySig.set(sig, p);
+            }
+        }
+
+        const seqMap = new Map();
+        for (const s of (seqRowsRes.results || [])) {
+            seqMap.set(String(s.prefix), Number(s.last_seq || 0));
+        }
+
+        const touchedPrefixes = new Set();
+        const nextAutoSku = (catName, shopCat) => {
+            const prefix = getCategoryPrefix(catName, shopCat);
+            let seq = seqMap.get(prefix) || 0;
+            while (true) {
+                seq += 1;
+                const candidate = `${prefix}-${String(seq).padStart(4, "0")}`;
+                if (!usedCodes.has(candidate)) {
+                    seqMap.set(prefix, seq);
+                    touchedPrefixes.add(prefix);
+                    usedCodes.add(candidate);
+                    return candidate;
+                }
+            }
+        };
+
+        const newProductsToInsert = [];
+        const pendingEntries = [];
+        let skippedZeroQty = 0;
+
+        for (let idx = 0; idx < rawRows.length; idx++) {
+            const r = rawRows[idx];
+            const rowBranchId = resolveRowBranchId(
+                r.branch_id ?? r.branchId ?? r.shop_name ?? r.shopName ?? r.branch_name ?? r.branchCode,
+                branchesList,
+                defaultBranchId
+            );
+            if (!rowBranchId) {
+                return errorResponse(`အတန်း (${idx + 1}) တွင် ဆိုင်ခွဲ / ဂိုဒေါင် (SHOP NAME) မှန်ကန်စွာ မပါဝင်ပါ`, 400);
+            }
+
+            const qty = roundQty(r.quantity ?? r.opening_qty ?? r.openingQty ?? r.current_stock ?? 0);
+            if (qty <= 0) {
+                skippedZeroQty += 1;
+                continue;
+            }
+
+            const category = String(r.category || "").trim();
+            const itemName = String(r.item_name ?? r.itemName ?? "").trim();
+            if (!category || !itemName) {
+                return errorResponse(`အတန်း (${idx + 1}) တွင် Category နှင့် Item Name လိုအပ်ပါသည်`, 400);
+            }
+
+            const shopCategory = normalizeShopCategory(r.shop_category ?? r.shopCategory, category);
+            const pattern = r.pattern && String(r.pattern).trim() !== "" ? String(r.pattern).trim() : null;
+            const color = r.color && String(r.color).trim() !== "" ? String(r.color).trim() : null;
+            const defaultUnit = shopCategory === "yarn" ? "ပေါင်" : "ထည်";
+            const size = r.size && String(r.size).trim() !== "" ? String(r.size).trim() : defaultUnit;
+
+            const rawSku = r.sku && String(r.sku).trim() !== "" && String(r.sku).trim() !== "-" ? String(r.sku).trim() : null;
+            const rawBarcode = r.barcode && String(r.barcode).trim() !== "" && String(r.barcode).trim() !== "-" ? String(r.barcode).trim() : null;
+
+            const costPrice = Math.max(0, roundKyat(r.cost_price ?? r.costPrice ?? 0));
+            const retailPrice = Math.max(0, roundKyat(r.retail_price ?? r.retailPrice ?? 0));
+            const wholesalePrice = Math.max(0, roundKyat(r.wholesale_price ?? r.wholesalePrice ?? retailPrice));
+            const alertQuantity = Math.max(0, roundQty(r.alert_quantity ?? r.alertQuantity ?? (shopCategory === "yarn" ? 10 : 5)));
+
+            const rowDate = /^\d{4}-\d{2}-\d{2}$/.test(String(r.as_of_date ?? r.date ?? "").trim())
+                ? String(r.as_of_date ?? r.date).trim()
+                : defaultAsOfDate;
+
+            let matched = null;
+            if (rawSku && prodBySku.has(rawSku.toLowerCase())) {
+                matched = prodBySku.get(rawSku.toLowerCase());
+            } else if (rawBarcode && prodByBarcode.has(rawBarcode.toLowerCase())) {
+                matched = prodByBarcode.get(rawBarcode.toLowerCase());
+            } else {
+                const sig = buildProductSignature({ shopCategory, category, itemName, pattern, color, size });
+                if (prodBySig.has(sig)) {
+                    matched = prodBySig.get(sig);
+                }
+            }
+
+            let resolvedSku = null;
+            let resolvedProductId = null;
+
+            if (matched) {
+                resolvedProductId = Number(matched.id);
+                resolvedSku = matched.sku;
+            } else {
+                const sku = rawSku || nextAutoSku(category, shopCategory);
+                const barcode = rawBarcode || sku;
+                usedCodes.add(sku);
+                usedCodes.add(barcode);
+
+                const newProdPlaceholder = {
+                    id: null,
+                    sku,
+                    barcode,
+                    shop_category: shopCategory,
+                    category,
+                    item_name: itemName,
+                    pattern,
+                    size,
+                    color,
+                    cost_price: costPrice,
+                    retail_price: retailPrice,
+                    wholesale_price: wholesalePrice,
+                    alert_quantity: alertQuantity
+                };
+
+                prodBySku.set(sku.toLowerCase(), newProdPlaceholder);
+                prodByBarcode.set(barcode.toLowerCase(), newProdPlaceholder);
+                const sig = buildProductSignature({ shopCategory, category, itemName, pattern, color, size });
+                prodBySig.set(sig, newProdPlaceholder);
+
+                newProductsToInsert.push(newProdPlaceholder);
+                resolvedSku = sku;
+            }
+
+            pendingEntries.push({
+                branchId: rowBranchId,
+                asOfDate: rowDate,
+                productId: resolvedProductId,
+                sku: resolvedSku,
+                quantity: qty
+            });
+        }
+
+        if (pendingEntries.length === 0) {
+            return errorResponse("သွင်းယူရန် အရေအတွက် (> 0) ပါသော အချက်အလက် မတွေ့ရှိပါ", 400);
+        }
+
+        // Insert new products in chunks and update product_sequences
+        if (newProductsToInsert.length > 0) {
+            const insertProdStmts = newProductsToInsert.map(np =>
+                env.DB.prepare(`
+                    INSERT INTO products (
+                        sku, barcode, shop_category, category, item_name, pattern, size, color,
+                        product_type, cost_price, retail_price, wholesale_price, alert_quantity, is_active
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'manufactured', ?, ?, ?, ?, 1)
+                `).bind(
+                    np.sku, np.barcode, np.shop_category, np.category, np.item_name,
+                    np.pattern, np.size, np.color, np.cost_price, np.retail_price, np.wholesale_price, np.alert_quantity
+                )
+            );
+
+            for (const pfx of touchedPrefixes) {
+                insertProdStmts.push(
+                    env.DB.prepare(`
+                        INSERT INTO product_sequences (prefix, last_seq, updated_at)
+                        VALUES (?, ?, CURRENT_TIMESTAMP)
+                        ON CONFLICT(prefix) DO UPDATE SET
+                            last_seq = MAX(product_sequences.last_seq, excluded.last_seq),
+                            updated_at = CURRENT_TIMESTAMP
+                    `).bind(pfx, seqMap.get(pfx))
+                );
+            }
+
+            for (let i = 0; i < insertProdStmts.length; i += 80) {
+                await env.DB.batch(insertProdStmts.slice(i, i + 80));
+            }
+
+            // Refresh IDs for newly inserted products
+            const { results: refreshedProds } = await env.DB.prepare(
+                "SELECT id, sku FROM products WHERE is_active = 1 AND sku IS NOT NULL"
+            ).all();
+            const skuToIdMap = new Map((refreshedProds || []).map(r => [String(r.sku).trim().toLowerCase(), Number(r.id)]));
+
+            for (const entry of pendingEntries) {
+                if (!entry.productId && entry.sku) {
+                    entry.productId = skuToIdMap.get(String(entry.sku).trim().toLowerCase()) || null;
+                }
+            }
+        }
+
+        // Group entries by (branchId, asOfDate) and merge duplicate products within same batch
+        const groups = new Map();
+        for (const entry of pendingEntries) {
+            if (!entry.productId) continue;
+            const gKey = `${entry.branchId}|${entry.asOfDate}`;
+            if (!groups.has(gKey)) {
+                groups.set(gKey, {
+                    branchId: entry.branchId,
+                    asOfDate: entry.asOfDate,
+                    itemsMap: new Map()
+                });
+            }
+            const g = groups.get(gKey);
+            g.itemsMap.set(entry.productId, roundQty((g.itemsMap.get(entry.productId) || 0) + entry.quantity));
+        }
+
+        let totalRowsSaved = 0;
+        const ledgerStmts = [];
+
+        for (const g of groups.values()) {
+            const hdrRes = await env.DB.prepare(`
+                INSERT INTO opening_stock_counts (
+                    branch_id, status, as_of_date, created_by, submitted_at, decided_by, decided_at, notes
+                ) VALUES (?, 'approved', ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, 'CSV Bulk Opening Import')
+            `).bind(g.branchId, g.asOfDate, currentUserId, currentUserId).run();
+
+            const countId = Number(hdrRes.meta.last_row_id);
+
+            for (const [productId, qty] of g.itemsMap.entries()) {
+                ledgerStmts.push(
+                    env.DB.prepare(`
+                        INSERT INTO opening_stock_items (count_id, product_id, quantity)
+                        VALUES (?, ?, ?)
+                    `).bind(countId, productId, qty),
+                    env.DB.prepare(`
+                        INSERT INTO branch_inventory (branch_id, product_id, quantity)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(branch_id, product_id) DO UPDATE SET
+                            quantity = branch_inventory.quantity + excluded.quantity,
+                            updated_at = CURRENT_TIMESTAMP
+                    `).bind(g.branchId, productId, qty),
+                    createStockMovementStmt(env.DB, {
+                        branchId: g.branchId,
+                        productId,
+                        movementType: "OPENING",
+                        quantity: qty,
+                        effectiveDate: g.asOfDate,
+                        sourceTable: "opening_stock_counts",
+                        sourceId: countId,
+                        reason: `CSV Opening Import #${countId}`,
+                        createdBy: currentUserId,
+                        approvedBy: currentUserId
+                    })
+                );
+                totalRowsSaved += 1;
+            }
+        }
+
+        for (let i = 0; i < ledgerStmts.length; i += 90) {
+            await env.DB.batch(ledgerStmts.slice(i, i + 90));
+        }
+
+        await logAudit(env.DB, {
+            branchId: defaultBranchId || userBranchId,
+            userId: currentUserId,
+            action: "BULK_OPENING_STOCK_IMPORT",
+            tableName: "opening_stock_counts",
+            recordId: null,
+            details: { imported_entries: totalRowsSaved, new_products: newProductsToInsert.length, skipped_zero_qty: skippedZeroQty }
+        });
+
+        return jsonResponse({
+            importedCount: totalRowsSaved,
+            newProductsCount: newProductsToInsert.length,
+            skippedZeroQty,
+            message: `Opening Stock (${totalRowsSaved}) မျိုး ပေါင်းထည့်သွင်းယူပြီးပါပြီ (ပစ္စည်းအသစ် ${newProductsToInsert.length} မျိုး Auto Code-128 ဖန်တီးပြီး)`
+        }, 201);
+    }
+
+    // 6.4 PUT /api/opening-stock/item/:itemId (Edit single Opening Stock item safely)
+    if (path.startsWith("/api/opening-stock/item/") && method === "PUT") {
+        requirePermission(auth, "opening.create", "Opening Stock ပြင်ဆင်ခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
+
+        const itemId = Number(path.split("/").pop());
+        if (!itemId) return errorResponse("Opening Stock Item ID မမှန်ကန်ပါ", 400);
+
+        const body = await request.json().catch(() => ({}));
+        const row = await env.DB.prepare(`
+            SELECT osi.id, osi.count_id, osi.product_id, osi.quantity,
+                   osc.branch_id, osc.as_of_date,
+                   p.sku, p.barcode, p.shop_category, p.category, p.item_name, p.pattern, p.color, p.size,
+                   p.cost_price, p.retail_price, p.wholesale_price,
+                   COALESCE(bi.quantity, 0) AS current_stock
+            FROM opening_stock_items osi
+            JOIN opening_stock_counts osc ON osi.count_id = osc.id
+            JOIN products p ON osi.product_id = p.id
+            LEFT JOIN branch_inventory bi ON bi.branch_id = osc.branch_id AND bi.product_id = osi.product_id
+            WHERE osi.id = ?
+        `).bind(itemId).first();
+
+        if (!row) return errorResponse("Opening Stock မှတ်တမ်း ရှာမတွေ့ပါ", 404);
+
+        const newQty = body.opening_qty !== undefined || body.quantity !== undefined
+            ? roundQty(body.opening_qty ?? body.quantity)
+            : roundQty(row.quantity);
+
+        if (newQty <= 0) {
+            return errorResponse("ကနဦးလက်ကျန် အရေအတွက်သည် သုညထက် ကြီးရပါမည်", 400);
+        }
+
+        const diffQty = roundQty(newQty - roundQty(row.quantity));
+        if (roundQty(row.current_stock) + diffQty < 0) {
+            return errorResponse(
+                `ဤပစ္စည်းသည် အရောင်း/လွှဲပြောင်းထားပြီးဖြစ်သဖြင့် လက်ရှိလက်ကျန် (${row.current_stock}) ထက် လျှော့ချ၍ မရနိုင်ပါ`,
+                400
+            );
+        }
+
+        const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date ?? body.date ?? "").trim())
+            ? String(body.as_of_date ?? body.date).trim()
+            : row.as_of_date;
+
+        const category = String(body.category ?? row.category ?? "").trim();
+        const itemName = String(body.item_name ?? body.itemName ?? row.item_name ?? "").trim();
+        const shopCategory = normalizeShopCategory(body.shop_category ?? body.shopCategory ?? row.shop_category, category);
+        const pattern = body.pattern !== undefined ? (body.pattern ? String(body.pattern).trim() : null) : row.pattern;
+        const color = body.color !== undefined ? (body.color ? String(body.color).trim() : null) : row.color;
+        const size = body.size && String(body.size).trim() !== "" ? String(body.size).trim() : row.size;
+        const costPrice = body.cost_price !== undefined ? Math.max(0, roundKyat(body.cost_price)) : roundKyat(row.cost_price);
+        const retailPrice = body.retail_price !== undefined ? Math.max(0, roundKyat(body.retail_price)) : roundKyat(row.retail_price);
+        const wholesalePrice = body.wholesale_price !== undefined ? Math.max(0, roundKyat(body.wholesale_price)) : roundKyat(row.wholesale_price);
+
+        const batch = [
+            env.DB.prepare(`
+                UPDATE products
+                SET shop_category = ?, category = ?, item_name = ?, pattern = ?, color = ?, size = ?,
+                    cost_price = ?, retail_price = ?, wholesale_price = ?
+                WHERE id = ?
+            `).bind(shopCategory, category, itemName, pattern, color, size, costPrice, retailPrice, wholesalePrice, Number(row.product_id)),
+            env.DB.prepare("UPDATE opening_stock_counts SET as_of_date = ? WHERE id = ?").bind(asOfDate, Number(row.count_id)),
+            env.DB.prepare("UPDATE opening_stock_items SET quantity = ? WHERE id = ?").bind(newQty, itemId)
+        ];
+
+        if (diffQty !== 0) {
+            batch.push(
+                env.DB.prepare(`
+                    INSERT INTO branch_inventory (branch_id, product_id, quantity)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(branch_id, product_id) DO UPDATE SET
+                        quantity = branch_inventory.quantity + excluded.quantity,
+                        updated_at = CURRENT_TIMESTAMP
+                `).bind(Number(row.branch_id), Number(row.product_id), diffQty),
+                createStockMovementStmt(env.DB, {
+                    branchId: Number(row.branch_id),
+                    productId: Number(row.product_id),
+                    movementType: diffQty > 0 ? "OPENING" : "ADJUSTMENT_OUT",
+                    quantity: Math.abs(diffQty),
+                    effectiveDate: asOfDate,
+                    sourceTable: "opening_stock_counts",
+                    sourceId: Number(row.count_id),
+                    reason: `Edited Opening Stock item #${itemId} (${row.quantity} -> ${newQty})`,
                     createdBy: currentUserId,
                     approvedBy: currentUserId
                 })
@@ -1331,283 +1788,94 @@ export async function handleInventoryRoutes(request, env, url, path, method, aut
         try {
             await env.DB.batch(batch);
         } catch (err) {
-            await env.DB.prepare("DELETE FROM opening_stock_counts WHERE id = ?").bind(countId).run().catch(() => {});
+            if (String(err.message).includes("CHECK constraint")) {
+                return errorResponse("စတော့လက်ကျန် မလုံလောက်သဖြင့် လျှော့ချ၍ မရနိုင်ပါ", 400);
+            }
             throw err;
         }
 
         await logAudit(env.DB, {
-            branchId,
+            branchId: row.branch_id,
             userId: currentUserId,
-            action: "DIRECT_OPENING_STOCK",
-            tableName: "opening_stock_counts",
-            recordId: countId,
-            details: { branch_id: branchId, as_of_date: asOfDate, item_count: validItems.length }
+            action: "UPDATE_OPENING_STOCK_ITEM",
+            tableName: "opening_stock_items",
+            recordId: itemId,
+            details: { old_qty: row.quantity, new_qty: newQty, shop_category: shopCategory }
         });
 
-        return jsonResponse({
-            id: countId,
-            status: "approved",
-            message: `ကနဦးစတော့ (${validItems.length}) မျိုး စတော့လက်ကျန်နှင့် Movement Ledger ထဲသို့ တိုက်ရိုက်သိမ်းဆည်းပြီးပါပြီ`
-        }, 201);
+        return jsonResponse({ message: "Opening Stock မှတ်တမ်း ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" });
     }
 
-    if (path === "/api/opening-stock" && method === "POST") {
-        requirePermission(auth, "opening.create", "Opening Stock Draft ဖန်တီးခွင့် မရှိပါ");
+    // 6.5 DELETE /api/opening-stock/item/:itemId (Safely revert single Opening Stock entry)
+    if (path.startsWith("/api/opening-stock/item/") && method === "DELETE") {
+        requirePermission(auth, "opening.delete", "Opening Stock ဖျက်သိမ်းခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
 
-        const body = await request.json().catch(() => ({}));
-        const branchId = resolveBranchId(auth, body.branch_id ?? body.branchId, { isWrite: true, strictStaffCheck: true });
-        const asOfDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date ?? body.asOfDate ?? "").trim())
-            ? String(body.as_of_date ?? body.asOfDate).trim()
-            : getMyanmarTodayDate();
-        const notes = body.notes ? String(body.notes).trim() : null;
+        const itemId = Number(path.split("/").pop());
+        if (!itemId) return errorResponse("ID မမှန်ကန်ပါ", 400);
 
-        const res = await env.DB.prepare(`
-            INSERT INTO opening_stock_counts (branch_id, status, as_of_date, created_by, notes)
-            VALUES (?, 'draft', ?, ?, ?)
-        `).bind(branchId, asOfDate, currentUserId, notes).run();
+        const row = await env.DB.prepare(`
+            SELECT osi.id, osi.count_id, osi.product_id, osi.quantity,
+                   osc.branch_id, p.item_name,
+                   COALESCE(bi.quantity, 0) AS current_stock
+            FROM opening_stock_items osi
+            JOIN opening_stock_counts osc ON osi.count_id = osc.id
+            JOIN products p ON osi.product_id = p.id
+            LEFT JOIN branch_inventory bi ON bi.branch_id = osc.branch_id AND bi.product_id = osi.product_id
+            WHERE osi.id = ?
+        `).bind(itemId).first();
 
-        const countId = res.meta.last_row_id;
-        const items = Array.isArray(body.items) ? body.items : [];
+        if (!row) return errorResponse("Opening Stock မှတ်တမ်း ရှာမတွေ့ပါ", 404);
 
-        if (items.length > 0) {
-            const itemStmts = [];
-            for (const it of items) {
-                const pid = Number(it.product_id ?? it.productId);
-                const qty = roundQty(it.quantity);
-                if (!pid || qty < 0) {
-                    await env.DB.prepare("DELETE FROM opening_stock_counts WHERE id = ?").bind(countId).run();
-                    return errorResponse("ပစ္စည်း ID နှင့် အရေအတွက် (>= 0) မှန်ကန်စွာ ထည့်သွင်းပါ", 400);
-                }
-                itemStmts.push(
-                    env.DB.prepare(`
-                        INSERT INTO opening_stock_items (count_id, product_id, quantity)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(count_id, product_id) DO UPDATE SET quantity = excluded.quantity
-                    `).bind(countId, pid, qty)
-                );
-            }
-            await env.DB.batch(itemStmts);
-        }
-
-        return jsonResponse({
-            id: countId,
-            branch_id: branchId,
-            status: "draft",
-            as_of_date: asOfDate,
-            message: "Opening Stock မူကြမ်း (Draft) ဖန်တီးပြီးပါပြီ"
-        }, 201);
-    }
-
-    if (path.startsWith("/api/opening-stock/") && path.endsWith("/items") && method === "PUT") {
-        requirePermission(auth, "opening.create");
-        const countId = Number(path.split("/")[3]);
-        if (!countId) return errorResponse("ID မမှန်ကန်ပါ", 400);
-
-        const header = await env.DB.prepare("SELECT * FROM opening_stock_counts WHERE id = ?").bind(countId).first();
-        if (!header) return errorResponse("Opening Stock စာရွက် ရှာမတွေ့ပါ", 404);
-
-        if ((currentUserRole === "branch_manager" || currentUserRole === "cashier") && Number(header.branch_id) !== userBranchId) {
-            return errorResponse("အခြားဆိုင်ခွဲ၏ Opening Stock အား ပြင်ဆင်ခွင့် မရှိပါ", 403);
-        }
-        if (header.status !== "draft" && header.status !== "rejected") {
-            return errorResponse(`လက်ရှိအခြေအနေ (${header.status}) တွင် ပစ္စည်းစာရင်း ပြင်ဆင်၍ မရပါ`, 400);
-        }
-
-        const body = await request.json().catch(() => ({}));
-        const items = Array.isArray(body.items) ? body.items : [];
-        if (items.length === 0) {
-            return errorResponse("အနည်းဆုံး ပစ္စည်း (၁) မျိုး ပါဝင်ရပါမည်", 400);
-        }
-
-        const batch = [
-            env.DB.prepare("DELETE FROM opening_stock_items WHERE count_id = ?").bind(countId),
-            env.DB.prepare("UPDATE opening_stock_counts SET status = 'draft', reject_reason = NULL WHERE id = ?").bind(countId)
-        ];
-
-        for (const it of items) {
-            const pid = Number(it.product_id ?? it.productId);
-            const qty = roundQty(it.quantity);
-            if (!pid || qty < 0) {
-                return errorResponse("ပစ္စည်း ID နှင့် အရေအတွက် (>= 0) မှန်ကန်စွာ ထည့်သွင်းပါ", 400);
-            }
-            batch.push(
-                env.DB.prepare(`
-                    INSERT INTO opening_stock_items (count_id, product_id, quantity)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(count_id, product_id) DO UPDATE SET quantity = excluded.quantity
-                `).bind(countId, pid, qty)
+        const qty = roundQty(row.quantity);
+        if (roundQty(row.current_stock) < qty) {
+            return errorResponse(
+                `"${row.item_name}" သည် ရောင်းချ/လွှဲပြောင်းထားပြီးဖြစ်သဖြင့် လက်ကျန် (${row.current_stock}) မလုံလောက်၍ ဖျက်၍မရပါ။ Stock Adjustment မှ ပြင်ဆင်ပါ။`,
+                400
             );
         }
 
-        await env.DB.batch(batch);
-        return jsonResponse({ id: countId, status: "draft", message: "Opening Stock ပစ္စည်းစာရင်း သိမ်းဆည်းပြီးပါပြီ" });
-    }
-
-    // Confirm / Post a Draft Opening Stock immediately (No Approval Required - All Staff)
-    if (path.startsWith("/api/opening-stock/") && (path.endsWith("/confirm") || path.endsWith("/submit") || path.endsWith("/approve")) && method === "POST") {
-        requirePermission(auth, "opening.create", "ကနဦးစတော့ အတည်ပြုသိမ်းဆည်းခွင့် မရှိပါ");
-
-        const countId = Number(path.split("/")[3]);
-        if (!countId) return errorResponse("ID မမှန်ကန်ပါ", 400);
-
-        const body = await request.json().catch(() => ({}));
-        const header = await env.DB.prepare("SELECT * FROM opening_stock_counts WHERE id = ?").bind(countId).first();
-        if (!header) return errorResponse("Opening Stock စာရွက် ရှာမတွေ့ပါ", 404);
-
-        if ((currentUserRole === "branch_manager" || currentUserRole === "cashier") && Number(header.branch_id) !== userBranchId) {
-            return errorResponse("အခြားဆိုင်ခွဲ၏ Opening Stock အား သိမ်းဆည်းခွင့် မရှိပါ", 403);
-        }
-
-        if (header.status === "approved") {
-            return errorResponse("ဤ Opening Stock စာရွက်သည် စာရင်းသွင်းပြီးသား ဖြစ်ပါသည်", 409);
-        }
-
-        const branchId = Number(header.branch_id);
-        const effectiveDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.as_of_date || "").trim())
-            ? String(body.as_of_date).trim()
-            : header.as_of_date;
-
-        const [existingMovedRes, itemsRes] = await env.DB.batch([
-            env.DB.prepare("SELECT DISTINCT product_id FROM stock_movements WHERE branch_id = ?").bind(branchId),
-            env.DB.prepare(`
-                SELECT osi.product_id, osi.quantity, p.item_name, p.is_active
-                FROM opening_stock_items osi
-                JOIN products p ON osi.product_id = p.id
-                WHERE osi.count_id = ?
-            `).bind(countId)
-        ]);
-
-        const movedIds = new Set((existingMovedRes.results || []).map(r => Number(r.product_id)));
-        const items = (itemsRes.results || []).filter(i => roundQty(i.quantity) > 0);
-
-        if (items.length === 0) {
-            return errorResponse("Opening Stock စာရင်းသွင်းရန် အရေအတွက် (> 0) ရှိသော ပစ္စည်း အနည်းဆုံး ၁ မျိုး လိုအပ်ပါသည်", 400);
-        }
-
-        for (const it of items) {
-            if (Number(it.is_active) !== 1) {
-                return errorResponse(`ပစ္စည်း "${it.item_name}" သည် ပိတ်သိမ်းထားပါသည်`, 400);
-            }
-            if (movedIds.has(Number(it.product_id))) {
-                return errorResponse(
-                    `"${it.item_name}" တွင် စတော့မှတ်တမ်း ရှိပြီးသားဖြစ်သဖြင့် Opening Stock ထပ်ထည့်၍ မရပါ`,
-                    400
-                );
-            }
-        }
+        const otherItems = await env.DB.prepare(
+            "SELECT COUNT(id) AS cnt FROM opening_stock_items WHERE count_id = ? AND id != ?"
+        ).bind(Number(row.count_id), itemId).first();
 
         const batch = [
+            env.DB.prepare("DELETE FROM opening_stock_items WHERE id = ?").bind(itemId),
             env.DB.prepare(`
-                UPDATE opening_stock_counts
-                SET status = 'approved', as_of_date = ?, submitted_at = COALESCE(submitted_at, CURRENT_TIMESTAMP),
-                    decided_by = ?, decided_at = CURRENT_TIMESTAMP, reject_reason = NULL
-                WHERE id = ? AND status IN ('draft', 'submitted', 'rejected')
-            `).bind(effectiveDate, currentUserId, countId)
+                UPDATE branch_inventory
+                SET quantity = quantity - ?, updated_at = CURRENT_TIMESTAMP
+                WHERE branch_id = ? AND product_id = ?
+            `).bind(qty, Number(row.branch_id), Number(row.product_id)),
+            env.DB.prepare(`
+                DELETE FROM stock_movements
+                WHERE source_table = 'opening_stock_counts' AND source_id = ? AND product_id = ?
+            `).bind(Number(row.count_id), Number(row.product_id))
         ];
 
-        for (const it of items) {
-            const qty = roundQty(it.quantity);
+        if (Number(otherItems?.cnt || 0) === 0) {
             batch.push(
-                env.DB.prepare(`
-                    INSERT INTO branch_inventory (branch_id, product_id, quantity)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(branch_id, product_id) DO UPDATE SET
-                        quantity = branch_inventory.quantity + excluded.quantity,
-                        updated_at = CURRENT_TIMESTAMP
-                `).bind(branchId, Number(it.product_id), qty),
-                createStockMovementStmt(env.DB, {
-                    branchId,
-                    productId: Number(it.product_id),
-                    movementType: "OPENING",
-                    quantity: qty,
-                    effectiveDate,
-                    sourceTable: "opening_stock_counts",
-                    sourceId: countId,
-                    reason: `Opening Stock #${countId}`,
-                    createdBy: Number(header.created_by),
-                    approvedBy: currentUserId
-                })
+                env.DB.prepare("DELETE FROM opening_stock_counts WHERE id = ?").bind(Number(row.count_id))
             );
         }
 
-        const batchResults = await env.DB.batch(batch);
-        if (!batchResults[0]?.meta?.changes) {
-            return errorResponse("Opening Stock စာရွက် အခြေအနေ ပြောင်းလဲသွားပြီ ဖြစ်ပါသည်", 409);
+        try {
+            await env.DB.batch(batch);
+        } catch (err) {
+            if (String(err.message).includes("CHECK constraint")) {
+                return errorResponse("စတော့လက်ကျန် မလုံလောက်တော့သဖြင့် ဖျက်သိမ်း၍ မရနိုင်ပါ", 400);
+            }
+            throw err;
         }
 
         await logAudit(env.DB, {
-            branchId,
+            branchId: row.branch_id,
             userId: currentUserId,
-            action: "CONFIRM_OPENING_STOCK",
-            tableName: "opening_stock_counts",
-            recordId: countId,
-            details: { branch_id: branchId, as_of_date: effectiveDate, item_count: items.length }
+            action: "DELETE_OPENING_STOCK_ITEM",
+            tableName: "opening_stock_items",
+            recordId: itemId,
+            details: { product_id: row.product_id, item_name: row.item_name, reverted_qty: qty }
         });
 
-        return jsonResponse({
-            id: countId,
-            status: "approved",
-            message: "Opening Stock စတော့လက်ကျန်နှင့် Movement Ledger ထဲသို့ သိမ်းဆည်းပြီးပါပြီ"
-        });
-    }
-
-    if (path.startsWith("/api/opening-stock/") && path.endsWith("/reject") && method === "POST") {
-        requirePermission(auth, "opening.reject", "Opening Stock ငြင်းပယ်ခွင့်ကို Admin နှင့် Finance သာ ခွင့်ပြုပါသည်");
-
-        const countId = Number(path.split("/")[3]);
-        const body = await request.json().catch(() => ({}));
-        const reason = String(body.reason ?? body.reject_reason ?? "").trim();
-
-        if (!countId || !reason) {
-            return errorResponse("ငြင်းပယ်ရသည့် အကြောင်းပြချက် (reason) မဖြစ်မနေ ရေးသားပေးပါ", 400);
-        }
-
-        const res = await env.DB.prepare(`
-            UPDATE opening_stock_counts
-            SET status = 'rejected', decided_by = ?, decided_at = CURRENT_TIMESTAMP, reject_reason = ?
-            WHERE id = ? AND status = 'submitted'
-        `).bind(currentUserId, reason, countId).run();
-
-        if (!res.meta.changes) {
-            return errorResponse("Submitted အခြေအနေရှိသော Opening Stock စာရွက်ကိုသာ Reject လုပ်နိုင်ပါသည်", 400);
-        }
-
-        return jsonResponse({ id: countId, status: "rejected", message: "Opening Stock အား ပြန်လည်ပြင်ဆင်ရန် Reject ပြုလုပ်ပြီးပါပြီ" });
-    }
-
-    // Delete a Draft or Rejected Opening Stock sheet (e.g. cleaning up test Draft #1)
-    if (path.startsWith("/api/opening-stock/") && path.split("/").filter(Boolean).length === 3 && method === "DELETE") {
-        requirePermission(auth, "opening.delete", "Opening Stock မူကြမ်း ဖျက်သိမ်းခွင့် မရှိပါ");
-
-        const countId = Number(path.split("/").pop());
-        if (!countId) return errorResponse("ID မမှန်ကန်ပါ", 400);
-
-        const header = await env.DB.prepare("SELECT * FROM opening_stock_counts WHERE id = ?").bind(countId).first();
-        if (!header) return errorResponse("Opening Stock စာရွက် ရှာမတွေ့ပါ", 404);
-
-        if ((currentUserRole === "branch_manager" || currentUserRole === "cashier") && Number(header.branch_id) !== userBranchId) {
-            return errorResponse("အခြားဆိုင်ခွဲ၏ Opening Stock အား ဖျက်သိမ်းခွင့် မရှိပါ", 403);
-        }
-
-        if (header.status === "approved") {
-            return errorResponse("စတော့ထဲသို့ သွင်းပြီးသား (Approved) Opening Stock စာရွက်အား ဖျက်၍ မရပါ။ Stock Adjustment ဖြင့်သာ ပြင်ဆင်ပါ။", 400);
-        }
-
-        await env.DB.batch([
-            env.DB.prepare("DELETE FROM opening_stock_items WHERE count_id = ?").bind(countId),
-            env.DB.prepare("DELETE FROM opening_stock_counts WHERE id = ?").bind(countId)
-        ]);
-
-        await logAudit(env.DB, {
-            branchId: header.branch_id,
-            userId: currentUserId,
-            action: "DELETE_OPENING_DRAFT",
-            tableName: "opening_stock_counts",
-            recordId: countId,
-            details: { status: header.status, as_of_date: header.as_of_date }
-        });
-
-        return jsonResponse({ message: `Opening Stock မူကြမ်း #${countId} အား ဖျက်သိမ်းပြီးပါပြီ` });
+        return jsonResponse({ message: `Opening Stock မှတ်တမ်း (${row.item_name} • ${qty}) ဖျက်သိမ်းပြီး စတော့ပြန်နုတ်ပြီးပါပြီ` });
     }
 
     // =========================================================================

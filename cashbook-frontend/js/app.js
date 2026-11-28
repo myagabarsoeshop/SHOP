@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/app.js
 // MAIN FRONTEND ROUTER, ROLE NAVIGATION GUARD, WAREHOUSE SHORTCUT & GLOBAL KPI
-// Version: 4.2.1 (Fixes Stock Balances vs Main Warehouse Shortcut Trap & Nav Sync)
+// Version: 4.3.0 (Registers Dedicated Opening Stock View for Admin & Finance)
 // =============================================================================
 
 import { state } from "./core/state.js";
@@ -13,6 +13,7 @@ import { initDashboard } from "./modules/dashboard.js";
 import { initPOS } from "./modules/pos.js";
 import { initCashbook } from "./modules/cashbook.js";
 import { initInventory } from "./modules/inventory.js";
+import { initOpeningStock } from "./modules/opening_stock.js";
 import { initYarn } from "./modules/yarn.js";
 import { initCustomers } from "./modules/customers.js";
 import { initPurchases } from "./modules/purchases.js";
@@ -25,6 +26,7 @@ import { initSystemSetting } from "./modules/system_setting.js";
 const VIEW_TITLES = {
     dashboard: "Dashboard",
     warehouse: "Main Warehouse (ပင်မ ဂိုဒေါင်)",
+    opening_stock: "Opening Stock (ကနဦးစတော့)",
     pos: "Sale Counter (POS)",
     cashbook: "Cash Book",
     inventory: "Stock Balances & Control",
@@ -43,12 +45,12 @@ const VIEW_TITLES = {
  */
 const ALLOWED_VIEWS_BY_ROLE = {
     admin: new Set([
-        "dashboard", "warehouse", "pos", "cashbook", "inventory", "purchases",
+        "dashboard", "warehouse", "opening_stock", "pos", "cashbook", "inventory", "purchases",
         "waste", "transfers", "stock_report", "master_products",
         "yarn", "customers", "system_setting"
     ]),
     finance: new Set([
-        "dashboard", "warehouse", "pos", "cashbook", "inventory", "purchases",
+        "dashboard", "warehouse", "opening_stock", "pos", "cashbook", "inventory", "purchases",
         "waste", "transfers", "stock_report", "master_products",
         "yarn", "customers"
     ]),
@@ -622,6 +624,8 @@ export async function navigateTo(viewName, options = {}) {
             await initCashbook();
         } else if (viewName === "inventory") {
             await initInventory();
+        } else if (viewName === "opening_stock") {
+            await initOpeningStock();
         } else if (viewName === "yarn") {
             await initYarn();
         } else if (viewName === "customers") {

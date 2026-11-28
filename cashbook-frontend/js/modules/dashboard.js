@@ -1,7 +1,7 @@
 // =============================================================================
-// FILE: cashbook-frontend/js/modules/dashboard.js  
-// DUAL-MODE EXECUTIVE & STAFF DASHBOARD MODULE (WITH APPROVAL QUEUE & D1 META)
-// Version: 4.1.0 (Spec 5.6 Approval Queue & Spec 8.4 D1 Rows-Read Monitor)
+// FILE: cashbook-frontend/js/modules/dashboard.js
+// DUAL-MODE EXECUTIVE & STAFF DASHBOARD MODULE (WAREHOUSE VS SHOPS + YARN/GARMENT)
+// Version: 4.2.0 (Warehouse vs Retail Shops Breakdown, Yarn vs Garment Valuation)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -80,6 +80,20 @@ function bindEvents() {
     });
 
     document.getElementById("btn-export-dash-csv")?.addEventListener("click", exportDashboardToCSV);
+
+    document.getElementById("btn-dash-open-warehouse")?.addEventListener("click", async () => {
+        const wh = branchesList.find(
+            b => String(b.type || "").toLowerCase() === "warehouse" || String(b.code || "").toUpperCase() === "WH"
+        );
+        if (!wh) {
+            ui.toast.warning("Main Warehouse (WH) မတွေ့ရှိပါ");
+            return;
+        }
+        state.setBranch(wh);
+        const topSelect = document.getElementById("global-branch-select");
+        if (topSelect) topSelect.value = String(wh.id);
+        await navigateTo("inventory", { isWarehouseShortcut: true });
+    });
 }
 
 async function loadBranches() {
@@ -100,10 +114,11 @@ async function loadBranches() {
         const globalBranchId = state.getBranchId();
 
         if (state.canSwitchBranch()) {
-            select.innerHTML = `<option value="ALL">🏢 ဆိုင်အားလုံး စုစုပေါင်း (Consolidated)</option>`;
+            select.innerHTML = `<option value="ALL">🏢 ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (Consolidated)</option>`;
             branchesList.forEach(b => {
                 const selected = String(globalBranchId) === String(b.id) ? "selected" : "";
-                select.innerHTML += `<option value="${ui.escapeHtml(b.id)}" ${selected}>${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code)})</option>`;
+                const icon = String(b.type || "").toLowerCase() === "warehouse" ? "🏭 " : "";
+                select.innerHTML += `<option value="${ui.escapeHtml(b.id)}" ${selected}>${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code)})</option>`;
             });
             select.disabled = false;
         } else {
@@ -127,7 +142,6 @@ async function fetchDashboardData(showToast = false) {
         const res = await api.get("/dashboard/summary", params);
         dashboardData = res.data || {};
 
-        // Spec 8.4: Log D1 rows_read for monitoring Free Tier quota
         if (dashboardData.d1_meta) {
             console.info(`[D1 Usage Monitor] Dashboard query rows_read: ${dashboardData.d1_meta.rowsRead ?? dashboardData.d1_meta.rows_read ?? 0}`);
         }
@@ -199,63 +213,132 @@ function renderStaffDashboard(data) {
 }
 
 // =============================================================================
-// 2. Admin / Finance View Rendering (+ Approval Queue & D1 Rows Read Banner)
+// 2. Admin / Finance View Rendering (Warehouse vs Retail Shops + Yarn/Garment)
 // =============================================================================
 function renderAdminDashboard(data) {
     const a = data.admin || {};
     const opex = Number(a.total_expenses || 0);
     const totalPayable = Number(a.total_payable || 0);
+    const whSum = a.warehouse_summary || {};
+    const shopsSum = a.shops_summary || {};
 
     renderApprovalQueueBanner(a.approval_queue, data.d1_meta);
 
     updateCard(1, "Total Revenue", a.total_revenue || 0, `${selectedYear} Total Sales`, "fa-sack-dollar", "emerald");
     updateCard(2, "Net Profit", a.net_profit || 0, `After OPEX: ${opex.toLocaleString()} Ks`, "fa-chart-line", Number(a.net_profit || 0) >= 0 ? "blue" : "rose");
     updateCard(3, "Receivables", a.total_outstanding_debt || 0, `Supplier Payables: ${totalPayable.toLocaleString()} Ks`, "fa-hand-holding-dollar", "purple");
-    updateCard(4, "Stock Value", a.total_stock_value || 0, "Inventory Investment Value", "fa-boxes-stacked", "amber");
+    updateCard(
+        4,
+        "Stock Value",
+        a.total_stock_value || 0,
+        `ဂိုဒေါင်: ${Number(whSum.total_stock_value || 0).toLocaleString()} | ဆိုင်ခွဲ: ${Number(shopsSum.total_stock_value || 0).toLocaleString()}`,
+        "fa-boxes-stacked",
+        "amber"
+    );
 
+    // Populate Warehouse vs Retail Shops Comparison Cards
+    const setMoney = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = `${Number(val || 0).toLocaleString()} Ks`;
+    };
+    setMoney("dash-wh-stock-total", whSum.total_stock_value || 0);
+    setMoney("dash-wh-yarn-val", whSum.yarn_stock_value || 0);
+    setMoney("dash-wh-garment-val", whSum.garment_stock_value || 0);
+    setMoney("dash-shops-stock-total", shopsSum.total_stock_value || 0);
+    setMoney("dash-shops-yarn-val", shopsSum.yarn_stock_value || 0);
+    setMoney("dash-shops-garment-val", shopsSum.garment_stock_value || 0);
+
+    // Render Branch & Warehouse Valuation Table
     const branchTbody = document.getElementById("dash-branch-table-body");
     if (branchTbody) {
         branchTbody.innerHTML = "";
-        const branches = a.branch_metrics || [];
-        if (branches.length === 0) {
-            branchTbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-slate-400">ဆိုင်ခွဲစာရင်း မတွေ့ရှိပါ</td></tr>`;
+        const locations = a.branch_metrics || [];
+        if (locations.length === 0) {
+            branchTbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">ဆိုင်ခွဲနှင့် ဂိုဒေါင်စာရင်း မတွေ့ရှိပါ</td></tr>`;
         } else {
-            let totalCashNet = 0;
-            let totalBankNet = 0;
-            let totalStockVal = 0;
+            const shopRows = locations.filter(b => String(b.type || "").toLowerCase() !== "warehouse");
+            const warehouseRows = locations.filter(b => String(b.type || "").toLowerCase() === "warehouse");
 
-            branches.forEach(b => {
+            let shopsCash = 0, shopsBank = 0, shopsYarn = 0, shopsGarment = 0, shopsStock = 0;
+            let grandCash = 0, grandBank = 0, grandYarn = 0, grandGarment = 0, grandStock = 0;
+
+            const renderLocationRow = (b, isWarehouse) => {
                 const cNet = Number(b.cash_net || 0);
                 const bNet = Number(b.bank_net || 0);
+                const yVal = Number(b.yarn_stock_value || 0);
+                const gVal = Number(b.garment_stock_value || 0);
                 const sVal = Number(b.stock_value || 0);
 
-                totalCashNet += cNet;
-                totalBankNet += bNet;
-                totalStockVal += sVal;
+                grandCash += cNet;
+                grandBank += bNet;
+                grandYarn += yVal;
+                grandGarment += gVal;
+                grandStock += sVal;
 
-                branchTbody.innerHTML += `
-                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 h-10">
+                if (!isWarehouse) {
+                    shopsCash += cNet;
+                    shopsBank += bNet;
+                    shopsYarn += yVal;
+                    shopsGarment += gVal;
+                    shopsStock += sVal;
+                }
+
+                const iconHtml = isWarehouse
+                    ? `<i class="fa-solid fa-warehouse text-sky-400 text-xs"></i>`
+                    : `<i class="fa-solid fa-store text-emerald-500 text-xs"></i>`;
+
+                return `
+                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 h-10 ${isWarehouse ? "bg-sky-500/5" : ""}">
                         <td class="px-3 py-2 font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                            <i class="fa-solid fa-store text-emerald-500 text-xs"></i>
+                            ${iconHtml}
                             <span>${ui.escapeHtml(b.name)}</span>
                         </td>
                         <td class="px-3 py-2 text-right font-mono font-bold ${cNet < 0 ? "text-rose-500" : "text-emerald-500"}">${cNet.toLocaleString()} Ks</td>
                         <td class="px-3 py-2 text-right font-mono font-bold text-blue-400">${bNet.toLocaleString()} Ks</td>
-                        <td class="px-3 py-2 text-right font-mono font-black text-amber-500">${sVal.toLocaleString()} Ks</td>
-                        <td class="px-3 py-2 text-right font-mono font-black text-rose-400">${Number(b.outstanding_debt || 0).toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono font-bold text-amber-500">${yVal.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono font-bold text-cyan-500">${gVal.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono font-black ${isWarehouse ? "text-sky-400" : "text-amber-500"}">${sVal.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono font-black text-rose-400">${isWarehouse ? "-" : `${Number(b.outstanding_debt || 0).toLocaleString()} Ks`}</td>
                     </tr>
                 `;
+            };
+
+            shopRows.forEach(b => {
+                branchTbody.innerHTML += renderLocationRow(b, false);
+            });
+
+            if (shopRows.length > 0 && warehouseRows.length > 0) {
+                branchTbody.innerHTML += `
+                    <tr class="bg-slate-50 dark:bg-slate-900/90 font-extrabold border-t border-slate-200 dark:border-slate-700 h-9">
+                        <td class="px-3 py-2 text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                            <i class="fa-solid fa-shop text-xs"></i>
+                            <span>ဆိုင်ခွဲများ စုစုပေါင်း (Retail Shops Subtotal)</span>
+                        </td>
+                        <td class="px-3 py-2 text-right font-mono ${shopsCash < 0 ? "text-rose-500" : "text-emerald-500"}">${shopsCash.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono text-blue-400">${shopsBank.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono text-amber-500">${shopsYarn.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono text-cyan-500">${shopsGarment.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono text-emerald-500">${shopsStock.toLocaleString()} Ks</td>
+                        <td class="px-3 py-2 text-right font-mono text-rose-400">${Number(a.total_outstanding_debt || 0).toLocaleString()} Ks</td>
+                    </tr>
+                `;
+            }
+
+            warehouseRows.forEach(b => {
+                branchTbody.innerHTML += renderLocationRow(b, true);
             });
 
             branchTbody.innerHTML += `
                 <tr class="bg-slate-100/80 dark:bg-slate-950 font-black border-t-2 border-slate-300 dark:border-slate-700 h-10">
                     <td class="px-3 py-2 text-emerald-600 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-2">
                         <i class="fa-solid fa-calculator"></i>
-                        <span>စုစုပေါင်း (All Branches Total)</span>
+                        <span>စုစုပေါင်း (Warehouse + Shops Grand Total)</span>
                     </td>
-                    <td class="px-3 py-2 text-right font-mono ${totalCashNet < 0 ? "text-rose-500" : "text-emerald-500"}">${totalCashNet.toLocaleString()} Ks</td>
-                    <td class="px-3 py-2 text-right font-mono text-blue-400">${totalBankNet.toLocaleString()} Ks</td>
-                    <td class="px-3 py-2 text-right font-mono text-amber-500">${totalStockVal.toLocaleString()} Ks</td>
+                    <td class="px-3 py-2 text-right font-mono ${grandCash < 0 ? "text-rose-500" : "text-emerald-500"}">${grandCash.toLocaleString()} Ks</td>
+                    <td class="px-3 py-2 text-right font-mono text-blue-400">${grandBank.toLocaleString()} Ks</td>
+                    <td class="px-3 py-2 text-right font-mono text-amber-500">${grandYarn.toLocaleString()} Ks</td>
+                    <td class="px-3 py-2 text-right font-mono text-cyan-500">${grandGarment.toLocaleString()} Ks</td>
+                    <td class="px-3 py-2 text-right font-mono text-amber-500">${grandStock.toLocaleString()} Ks</td>
                     <td class="px-3 py-2 text-right font-mono text-rose-400">${Number(a.total_outstanding_debt || 0).toLocaleString()} Ks</td>
                 </tr>
             `;
@@ -316,7 +399,7 @@ function renderAdminDashboard(data) {
 }
 
 /**
- * Spec 5.6 & 8.4: Admin/Finance Approval Queue & D1 Rows Read Bar
+ * Admin/Finance Approval Queue & D1 Rows Read Bar
  */
 function renderApprovalQueueBanner(queue = {}, d1Meta = {}) {
     const adminView = document.getElementById("dash-admin-view");
@@ -326,11 +409,10 @@ function renderApprovalQueueBanner(queue = {}, d1Meta = {}) {
     if (!bar) {
         bar = document.createElement("div");
         bar.id = "dash-approval-queue-bar";
-        bar.className = "mb-3.5 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3";
+        bar.className = "p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3";
         adminView.prepend(bar);
     }
 
-    const pendingOpenings = Number(queue?.pending_openings ?? queue?.pendingOpenings ?? 0);
     const pendingAdjustments = Number(queue?.pending_adjustments ?? queue?.pendingAdjustments ?? 0);
     const activeTransfers = Number(queue?.active_transfers ?? queue?.activeTransfers ?? 0);
     const rowsRead = Number(d1Meta?.rowsRead ?? d1Meta?.rows_read ?? 0);
@@ -339,13 +421,8 @@ function renderApprovalQueueBanner(queue = {}, d1Meta = {}) {
         <div class="flex flex-wrap items-center gap-2.5 text-xs">
             <span class="font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mr-1">
                 <i class="fa-solid fa-bell text-amber-500"></i>
-                <span>Approval Queue:</span>
+                <span>Action Queue:</span>
             </span>
-
-            <button type="button" id="btn-dash-goto-opening" class="px-3 py-1.5 rounded-xl font-extrabold cursor-pointer transition flex items-center gap-1.5 border ${pendingOpenings > 0 ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30" : "bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700"}">
-                <i class="fa-solid fa-clipboard-check"></i>
-                <span>Opening Stock Approve ရန်: <b>${pendingOpenings}</b></span>
-            </button>
 
             <button type="button" id="btn-dash-goto-adj" class="px-3 py-1.5 rounded-xl font-extrabold cursor-pointer transition flex items-center gap-1.5 border ${pendingAdjustments > 0 ? "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30" : "bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700"}">
                 <i class="fa-solid fa-scale-balanced"></i>
@@ -358,16 +435,11 @@ function renderApprovalQueueBanner(queue = {}, d1Meta = {}) {
             </button>
         </div>
 
-        <div class="text-[11px] font-mono font-bold text-slate-400 flex items-center gap-1.5" title="Cloudflare D1 Query Rows Read (Spec 8.4)">
+        <div class="text-[11px] font-mono font-bold text-slate-400 flex items-center gap-1.5" title="Cloudflare D1 Query Rows Read">
             <i class="fa-solid fa-database text-emerald-500"></i>
             <span>D1 Rows Read: ${rowsRead.toLocaleString()}</span>
         </div>
     `;
-
-    document.getElementById("btn-dash-goto-opening")?.addEventListener("click", async () => {
-        await navigateTo("inventory");
-        document.getElementById("inv-tab-opening")?.click();
-    });
 
     document.getElementById("btn-dash-goto-adj")?.addEventListener("click", async () => {
         await navigateTo("inventory");
@@ -410,6 +482,9 @@ function exportDashboardToCSV() {
     }
 
     const a = dashboardData.admin;
+    const wh = a.warehouse_summary || {};
+    const sh = a.shops_summary || {};
+
     let csv = `Executive Financial Summary (${selectedYear})\n`;
     csv += `Metric,Value (MMK)\n`;
     csv += `Total Revenue,${a.total_revenue || 0}\n`;
@@ -417,13 +492,19 @@ function exportDashboardToCSV() {
     csv += `Operating Expenses (OPEX),${a.total_expenses || 0}\n`;
     csv += `Net Profit,${a.net_profit || 0}\n`;
     csv += `Total Stock Valuation,${a.total_stock_value || 0}\n`;
+    csv += `Warehouse Stock Total (Yarn + Garment),${wh.total_stock_value || 0}\n`;
+    csv += `Warehouse Yarn Stock Value,${wh.yarn_stock_value || 0}\n`;
+    csv += `Warehouse Garment Stock Value,${wh.garment_stock_value || 0}\n`;
+    csv += `Retail Shops Stock Total,${sh.total_stock_value || 0}\n`;
+    csv += `Retail Shops Yarn Stock Value,${sh.yarn_stock_value || 0}\n`;
+    csv += `Retail Shops Garment Stock Value,${sh.garment_stock_value || 0}\n`;
     csv += `Customer Receivables (Debt),${a.total_outstanding_debt || 0}\n`;
     csv += `Supplier Payables,${a.total_payable || 0}\n\n`;
 
-    csv += `Branch Valuation & Balances\n`;
-    csv += `Branch Name,Cash Net,Bank Net,Stock Valuation,Outstanding Debt\n`;
+    csv += `Location Valuation & Balances\n`;
+    csv += `Location Name,Type,Cash Net,Bank Net,Yarn Stock Value,Garment Stock Value,Total Stock Valuation,Outstanding Debt\n`;
     (a.branch_metrics || []).forEach(b => {
-        csv += `${ui.escapeCsv(b.name)},${b.cash_net || 0},${b.bank_net || 0},${b.stock_value || 0},${b.outstanding_debt || 0}\n`;
+        csv += `${ui.escapeCsv(b.name)},${ui.escapeCsv(b.type || "branch")},${b.cash_net || 0},${b.bank_net || 0},${b.yarn_stock_value || 0},${b.garment_stock_value || 0},${b.stock_value || 0},${b.type === "warehouse" ? 0 : (b.outstanding_debt || 0)}\n`;
     });
     csv += `\n`;
 

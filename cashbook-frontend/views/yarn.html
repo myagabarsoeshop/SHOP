@@ -1,8 +1,23 @@
-<!-- cashbook-frontend/views/yarn.html -->
+<!-- cashbook-frontend/views/yarn.html (Version 4.2.0) -->
 <div class="h-full w-full flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
     
-    <!-- Top Action Toolbar (Standardized Pro Layout) -->
-    <div class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
+    <!-- Sub-Tabs Header: Yarn Balances vs Weaver Issue/Return History -->
+    <div class="px-3 py-2 bg-slate-100/80 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+            <button type="button" id="yarn-tab-balances" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-emerald-600 text-white shadow-xs flex items-center gap-1.5">
+                <i class="fa-solid fa-scroll"></i>
+                <span>ချည်လက်ကျန်စာရင်း (Yarn Balances)</span>
+            </button>
+            <button type="button" id="yarn-tab-issues" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-hand-holding-hand"></i>
+                <span>ရက်ကန်းချည်ထုတ်/ပြန်အပ် မှတ်တမ်း</span>
+            </button>
+        </div>
+        <div class="text-[11px] font-bold text-slate-500 dark:text-slate-400" id="yarn-history-count-badge"></div>
+    </div>
+
+    <!-- Top Action Toolbar -->
+    <div id="yarn-balances-toolbar" class="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/50 dark:bg-slate-950/50">
         
         <!-- ဘယ်ဘက်ခြမ်း: Category Dropdown နှင့် Search Box -->
         <div class="flex items-center gap-3 flex-1 min-w-[280px]">
@@ -21,7 +36,7 @@
             </div>
         </div>
 
-        <!-- ညာဘက်ခြမ်း: Refresh, Export CSV, Import CSV နှင့် Add New Button -->
+        <!-- ညာဘက်ခြမ်း: Refresh, Export CSV, Import CSV, Issue Yarn နှင့် Add New Button -->
         <div class="flex items-center gap-2 shrink-0">
             <button type="button" id="btn-refresh-yarn" title="ချည်စာရင်းများ ပြန်လည်ဆွဲယူမည်" 
                 class="w-9 h-9 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl border border-slate-300 dark:border-slate-700 transition flex items-center justify-center cursor-pointer shadow-sm active:scale-95">
@@ -40,6 +55,11 @@
 
             <div class="h-5 w-[1px] bg-slate-300 dark:bg-slate-700 mx-1"></div>
 
+            <button type="button" id="btn-toolbar-issue-yarn" title="ရက်ကန်းသို့ ချည်ထုတ်ပေး / ပြန်အပ် စာရင်းသွင်းမည်" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs rounded-xl shadow-md shadow-amber-500/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
+                <i class="fa-solid fa-hand-holding-hand text-xs"></i>
+                <span>ချည်ထုတ်/ပြန်အပ်</span>
+            </button>
+
             <button type="button" id="btn-open-issue-modal" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/20 transition flex items-center gap-1.5 cursor-pointer active:scale-95">
                 <i class="fa-solid fa-plus text-xs"></i>
                 <span>Add New</span>
@@ -47,9 +67,9 @@
         </div>
     </div>
 
-    <!-- Yarn Balances Table Container (၁၃ ကော်လံစနစ် - Stock Balances နှင့် တစ်ထပ်တည်း) -->
-    <div class="flex-1 overflow-x-auto overflow-y-auto relative">
-        <table class="w-full text-left border-collapse min-w-[1500px]">
+    <!-- Yarn Balances Table Container -->
+    <div id="yarn-balances-table-wrap" class="flex-1 overflow-x-auto overflow-y-auto relative">
+        <table class="w-full text-left border-collapse min-w-[1540px]">
             <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
                 <tr class="h-11">
                     <th class="py-2.5 px-3 w-12 text-center">NO</th>
@@ -64,8 +84,7 @@
                     <th class="py-2.5 px-4 w-28 text-right">RETAIL</th>
                     <th class="py-2.5 px-4 w-32 text-right">TOTAL STOCK</th>
                     <th class="py-2.5 px-3 w-24 text-center">STATUS</th>
-                    <!-- Sticky Right Action Column Header -->
-                    <th class="py-2.5 px-3 w-28 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
+                    <th class="py-2.5 px-3 w-36 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 z-30 shadow-[-4px_0_8px_rgba(0,0,0,0.06)]">
                         ACTION
                     </th>
                 </tr>
@@ -82,28 +101,65 @@
         </table>
     </div>
 
+    <!-- Weaver Issues & Returns History Panel -->
+    <div id="yarn-issues-panel" class="hidden flex-1 overflow-x-auto overflow-y-auto relative">
+        <table class="w-full text-left border-collapse min-w-[960px]">
+            <thead class="bg-slate-100/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 font-black text-xs uppercase tracking-wider sticky top-0 z-20 border-b-2 border-slate-300 dark:border-slate-700 backdrop-blur-sm whitespace-nowrap">
+                <tr class="h-11">
+                    <th class="py-2.5 px-4 w-36">REF NO</th>
+                    <th class="py-2.5 px-4 w-28">ရက်စွဲ</th>
+                    <th class="py-2.5 px-4 w-32 text-center">အမျိုးအစား</th>
+                    <th class="py-2.5 px-4 min-w-[160px]">ရက်ကန်းသမား</th>
+                    <th class="py-2.5 px-4 min-w-[180px]">ချည်အမည်</th>
+                    <th class="py-2.5 px-4 w-28">အရောင်</th>
+                    <th class="py-2.5 px-4 w-28 text-right">ပမာဏ</th>
+                    <th class="py-2.5 px-4 min-w-[180px]">မှတ်ချက်</th>
+                </tr>
+            </thead>
+            <tbody id="yarn-issues-table-body">
+                <tr>
+                    <td colspan="8" class="p-12 text-center text-slate-400 text-xs font-bold">မှတ်တမ်း မရှိသေးပါ</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
     <!-- Pagination Footer Container -->
     <div id="yarn-pagination" class="shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50"></div>
 </div>
 
 <!-- ===================================================================== -->
-<!-- Modal 1: ရက်ကန်းသို့ ချည်ထုတ်ပေးမည် (Pro Entry Form Standard)          -->
+<!-- Modal 1: ရက်ကန်းသို့ ချည်ထုတ်ပေး / ပြန်အပ် စာရင်းသွင်းမည်            -->
 <!-- ===================================================================== -->
 <div id="yarn-issue-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
         <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
             <div class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-scroll text-emerald-400"></i>
-                <span>ရက်ကန်းသို့ ချည်ထုတ်ပေးခြင်း</span>
+                <span>ရက်ကန်းသို့ ချည်ထုတ်ပေး / ပြန်အပ်ခြင်း</span>
             </div>
             <button type="button" id="btn-close-yarn-issue-modal" class="text-slate-400 hover:text-white text-base cursor-pointer transition">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
 
-        <form id="yarn-issue-form" class="p-5 space-y-3.5">
+        <form id="yarn-issue-form" class="p-5 space-y-3.5 overflow-y-auto">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">လုပ်ဆောင်ချက် *</label>
+                    <select id="issue-type" class="w-full text-xs font-extrabold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer">
+                        <option value="ISSUE">ချည်ထုတ်ပေးမည် (Issue)</option>
+                        <option value="RETURN">ချည်အပို ပြန်အပ်မည် (Return)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ရက်စွဲ</label>
+                    <input type="date" id="issue-date" class="w-full text-xs font-mono font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+            </div>
+
             <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ထုတ်ပေးမည့် ချည်အမျိုးအစား *</label>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ချည်အမျိုးအစား *</label>
                 <div class="relative">
                     <select id="issue-yarn-id" required class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-3.5 pr-8 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer appearance-none">
                         <!-- Dynamic Options -->
@@ -120,7 +176,7 @@
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ထုတ်ပေးမည့် ပမာဏ (ပေါင် / လိပ် / ထုပ်) *</label>
+                <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ပမာဏ (ပေါင် / လိပ် / ထုပ်) *</label>
                 <input type="number" id="issue-quantity" min="0.1" step="any" required placeholder="0" 
                     class="w-full text-lg font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-1.5 text-emerald-600 dark:text-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500">
             </div>
@@ -142,31 +198,31 @@
 </div>
 
 <!-- ===================================================================== -->
-<!-- Modal 2: ချည်အချက်အလက် ပြင်ဆင်မည် (Pro Entry Form Standard)           -->
+<!-- Modal 2: ချည် Master ဖန်တီး / ပြင်ဆင်မည် (Auto YN-0001 + Opening)     -->
 <!-- ===================================================================== -->
 <div id="yarn-edit-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col">
+    <div class="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800 flex flex-col max-h-[92vh]">
         <div class="p-4 bg-slate-950 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
             <div class="text-xs font-extrabold flex items-center gap-2">
                 <i class="fa-solid fa-pen-to-square text-blue-400"></i>
-                <span>ချည်အချက်အလက်နှင့် ဈေးနှုန်း ပြင်ဆင်မည်</span>
+                <span id="yarn-edit-modal-title">ချည် Master အချက်အလက်နှင့် ဈေးနှုန်း ပြင်ဆင်မည်</span>
             </div>
             <button type="button" id="btn-close-yarn-edit-modal" class="text-slate-400 hover:text-white text-base cursor-pointer transition">
                 <i class="fa-solid fa-xmark"></i>
             </button>
         </div>
 
-        <form id="yarn-edit-form" class="p-5 space-y-3.5">
+        <form id="yarn-edit-form" class="p-5 space-y-3.5 overflow-y-auto">
             <input type="hidden" id="edit-yarn-id">
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ချည်ကုတ် (SKU)</label>
-                    <input type="text" id="edit-yarn-sku" placeholder="ဥပမာ - YN-001" class="w-full text-xs font-bold font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="edit-yarn-sku" placeholder="အလွတ်ထားပါက Auto (YN-0001)" class="w-full text-xs font-bold font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode နံပါတ်</label>
-                    <input type="text" id="edit-yarn-barcode" placeholder="Scanner ဖြင့် ဖတ်ရန်" class="w-full text-xs font-bold font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Barcode (Code-128)</label>
+                    <input type="text" id="edit-yarn-barcode" placeholder="Scanner ဖတ်ရန် (သို့) Auto" class="w-full text-xs font-bold font-mono bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
             </div>
 
@@ -186,7 +242,7 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ယူနစ် (Unit)</label>
-                    <input type="text" id="edit-yarn-unit" list="yarn-unit-suggestions" value="lb" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <input type="text" id="edit-yarn-unit" list="yarn-unit-suggestions" value="ပေါင်" class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <datalist id="yarn-unit-suggestions">
                         <option value="ပေါင်"><option value="lb"><option value="လိပ်"><option value="ထုပ်"><option value="ကီလို">
                     </datalist>
@@ -208,10 +264,33 @@
                 </div>
             </div>
 
+            <div class="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                    <label id="lbl-edit-yarn-stock" class="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">
+                        လက်ရှိ ချည်လက်ကျန် (View-Only)
+                    </label>
+                    <input type="number" id="edit-yarn-stock" min="0" step="any" value="0"
+                        class="w-full text-base font-mono font-black bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        စတော့နည်း သတိပေးချက် (Alert Qty)
+                    </label>
+                    <input type="number" id="edit-yarn-alert-qty" min="0" step="any" value="10" placeholder="10"
+                        class="w-full text-base font-mono font-black bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3.5 py-2 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+            </div>
+
+            <div class="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 rounded-xl">
+                <p id="edit-yarn-stock-hint" class="text-[11px] text-amber-800 dark:text-amber-300 font-bold leading-relaxed">
+                    <i class="fa-solid fa-lock mr-1"></i> ချည်လက်ကျန်အရေအတွက်ကို ဤဖောင်မှ တိုက်ရိုက်ပြင်ဆင်၍ မရပါ။
+                </p>
+            </div>
+
             <div class="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button type="submit" id="btn-save-yarn-edit" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-extrabold text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2">
                     <i class="fa-solid fa-check"></i>
-                    <span>အချက်အလက် ပြင်ဆင်ချက် သိမ်းမည်</span>
+                    <span>အချက်အလက် သိမ်းဆည်းမည်</span>
                 </button>
             </div>
         </form>

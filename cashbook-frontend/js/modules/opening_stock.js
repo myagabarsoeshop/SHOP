@@ -254,7 +254,7 @@ function updateKPIs(data) {
     const uniqueLocations = new Set(data.map(item => item.branch_id)).size;
 
     setKPI(1, "Opening Types", totalTypes, "fa-clipboard-check", "teal");
-    setKPI(2, "Opening Balances", roundQty(totalStock), "fa-boxes-stacked", "emerald");
+    setKPI(2, "Opening Balances", Math.round(totalStock * 1000) / 1000, "fa-boxes-stacked", "emerald");
     setKPI(3, "Opening Value", state.canViewCost() ? totalValuation : "-", "fa-vault", "amber");
     setKPI(4, "Active Locations", uniqueLocations, "fa-store", "blue");
 }

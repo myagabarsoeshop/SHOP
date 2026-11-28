@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/app.js
 // MAIN FRONTEND ROUTER, ROLE NAVIGATION GUARD, WAREHOUSE SHORTCUT & GLOBAL KPI
-// Version: 4.3.0 (Registers Dedicated Opening Stock View for Admin & Finance)
+// Version: 4.3.0 (Opening Stock & Management Views Auto-Default to ALL Branches)
 // =============================================================================
 
 import { state } from "./core/state.js";
@@ -253,7 +253,16 @@ function setupNavigation() {
                 return;
             }
 
-            // 3. Clicking "Sale Counter (POS)" while Admin/Finance has Warehouse selected -> auto-switch to retail shop
+            // 3. Opening Stock ကို နှိပ်ပါက Topbar ကို ဆိုင်ခွဲအားလုံး (ALL) သို့ အလိုအလျောက် ပြောင်းပေးခြင်း
+            if (targetView === "opening_stock" && state.canSwitchBranch()) {
+                setViaWarehouseShortcut(false);
+                const allBranchObj = { id: "ALL", code: "ALL", name: "ဆိုင်ခွဲအားလုံး (ALL - Read Only)", type: "all" };
+                state.setBranch(allBranchObj);
+                const select = document.getElementById("global-branch-select");
+                if (select) select.value = "ALL";
+            }
+
+            // 4. Clicking "Sale Counter (POS)" while Admin/Finance has Warehouse selected -> auto-switch to retail shop
             if (targetView === "pos" && isCurrentLocationWarehouse()) {
                 if (state.canSwitchBranch()) {
                     const shopBranch = getRestoreBranch({ forbidAll: true });
@@ -401,9 +410,15 @@ async function loadBranches() {
             select.appendChild(allOpt);
         }
 
+        // Admin နှင့် Finance များ စတင်ဝင်ရောက်ချိန်တွင် ဆိုင်ခွဲအားလုံး (ALL) အဖြစ် Auto သတ်မှတ်ပေးခြင်း
         if (branches.length > 0 && !state.currentBranch) {
-            const assignedBranch = branches.find(b => Number(b.id) === Number(state.user?.branchId)) || branches[0];
-            state.setBranch(assignedBranch);
+            if (canSelectAllBranches) {
+                const allBranchObj = { id: "ALL", code: "ALL", name: "ဆိုင်ခွဲအားလုံး (ALL - Read Only)", type: "all" };
+                state.setBranch(allBranchObj);
+            } else {
+                const assignedBranch = branches.find(b => Number(b.id) === Number(state.user?.branchId)) || branches[0];
+                state.setBranch(assignedBranch);
+            }
         } else if (state.currentBranch && String(state.currentBranch.id).toUpperCase() !== "ALL") {
             const matched = branches.find(b => Number(b.id) === Number(state.currentBranch.id));
             if (matched) state.setBranch(matched);
@@ -511,7 +526,6 @@ export function applyBranchWriteGuard(viewName = currentActiveView) {
             "#btn-new-waste",
             "#btn-toolbar-issue-yarn",
             "#btn-issue-yarn",
-            "#btn-new-opening-stock",
             "#btn-new-adjustment"
         ];
 
@@ -563,6 +577,7 @@ export function setKPI(index, label, value, iconClass, colorTheme = "emerald") {
         valEl.textContent = Number(value || 0).toLocaleString();
         const colorMap = {
             emerald: "text-lg sm:text-xl md:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tracking-tight truncate",
+            teal: "text-lg sm:text-xl md:text-2xl font-black text-teal-600 dark:text-teal-400 font-mono tracking-tight truncate",
             blue: "text-lg sm:text-xl md:text-2xl font-black text-blue-600 dark:text-blue-400 font-mono tracking-tight truncate",
             rose: "text-lg sm:text-xl md:text-2xl font-black text-rose-600 dark:text-rose-400 font-mono tracking-tight truncate",
             amber: "text-lg sm:text-xl md:text-2xl font-black text-amber-600 dark:text-amber-400 font-mono tracking-tight truncate",
@@ -577,6 +592,7 @@ export function setKPI(index, label, value, iconClass, colorTheme = "emerald") {
         if (iconWrapper) {
             const bgMap = {
                 emerald: "w-11 h-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center text-lg shrink-0",
+                teal: "w-11 h-11 rounded-xl bg-teal-500/10 text-teal-500 flex items-center justify-center text-lg shrink-0",
                 blue: "w-11 h-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center text-lg shrink-0",
                 rose: "w-11 h-11 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center text-lg shrink-0",
                 amber: "w-11 h-11 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center text-lg shrink-0",

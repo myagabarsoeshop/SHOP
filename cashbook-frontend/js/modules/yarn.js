@@ -34,7 +34,7 @@ function parseAnyNumber(val, isInteger = false) {
 
 function getYarnUnit(item) {
     const sz = String(item.size || "").trim();
-    if (!sz || sz.toLowerCase() === "free size" || sz.toLowerCase() === "free" || sz === "ထည်") {
+    if (!sz || sz.toLowerCase() === "free size" || sz.toLowerCase() === "free") {
         return "ပေါင်";
     }
     return sz;
@@ -182,7 +182,7 @@ function renderIssuesHistoryTable() {
         const typeBadge = isReturn
             ? `<span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-extrabold text-[11px]">ပြန်အပ် (IN)</span>`
             : `<span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-extrabold text-[11px]">ထုတ်ပေး (OUT)</span>`;
-        const unit = row.unit && row.unit !== "ထည်" ? row.unit : "ပေါင်";
+        const unit = row.unit ? String(row.unit).trim() : "ပေါင်";
 
         return `
             <tr class="hover:bg-slate-50 dark:hover:bg-slate-900/60 transition h-11 whitespace-nowrap">

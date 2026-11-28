@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: cashbook-frontend/js/modules/opening_stock.js
 // DEDICATED OPENING STOCK MODULE (ADDITIVE MULTI-BATCH, AUTO SKU & SHOP MAPPING)
-// Version: 4.3.2 (Safe Unit Select Dropdown Helper + Decimal Qty + ALL-Branch Filter)
+// Version: 4.3.3 (Global Header Branch Sync + Safe Listener Guard)
 // =============================================================================
 
 import { api } from "../core/api.js";
@@ -15,6 +15,7 @@ let currentFilteredItems = [];
 let branchesList = [];
 let existingProductsCatalog = [];
 let parsedImportRows = [];
+let outsideClickBound = false;
 
 const pagination = new PaginationController({
     pageSize: 15,
@@ -87,7 +88,6 @@ export async function initOpeningStock() {
 }
 
 function bindEvents() {
-    document.getElementById("os-branch-filter")?.addEventListener("change", filterAndRender);
     document.getElementById("os-shop-cat-filter")?.addEventListener("change", filterAndRender);
     document.getElementById("os-category-filter")?.addEventListener("change", filterAndRender);
     document.getElementById("os-search")?.addEventListener("input", filterAndRender);
@@ -157,11 +157,14 @@ function bindEvents() {
         if (file) processSelectedCsvFile(file);
     });
 
-    document.addEventListener("click", (e) => {
-        if (!e.target.closest("#oe-existing-prod-wrap")) {
-            document.getElementById("oe-autocomplete-list")?.classList.add("hidden");
-        }
-    });
+    if (!outsideClickBound) {
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest("#oe-existing-prod-wrap")) {
+                document.getElementById("oe-autocomplete-list")?.classList.add("hidden");
+            }
+        });
+        outsideClickBound = true;
+    }
 }
 
 async function loadBranches() {
@@ -176,18 +179,8 @@ async function loadBranches() {
         }
     }
 
-    const filterSelect = document.getElementById("os-branch-filter");
     const entryBranchSelect = document.getElementById("oe-branch-id");
     const importBranchSelect = document.getElementById("os-import-default-branch");
-
-    if (filterSelect) {
-        filterSelect.innerHTML = `<option value="ALL" selected>🏢 ဆိုင်ခွဲနှင့် ဂိုဒေါင်အားလုံး (ALL)</option>`;
-        branchesList.forEach(b => {
-            const icon = isWarehouseObj(b) ? "🏭 " : "";
-            filterSelect.innerHTML += `<option value="${ui.escapeHtml(b.id)}">${icon}${ui.escapeHtml(b.name)} (${ui.escapeHtml(b.code || "-")})</option>`;
-        });
-        filterSelect.value = "ALL";
-    }
 
     const populateSelection = (sel) => {
         if (!sel) return;
@@ -242,7 +235,11 @@ function populateCategoryFilter() {
     const select = document.getElementById("os-category-filter");
     if (!select) return;
     const current = select.value;
-    const cats = [...new Set(openingItems.map(p => (p.category || "").trim()).filter(Boolean))];
+    const branchFilter = state.getBranchId() || "ALL";
+    const scopedItems = branchFilter === "ALL"
+        ? openingItems
+        : openingItems.filter(item => String(item.branch_id) === String(branchFilter));
+    const cats = [...new Set(scopedItems.map(p => (p.category || "").trim()).filter(Boolean))];
 
     select.innerHTML = `<option value="">အမျိုးအစား အားလုံး (${cats.length})</option>`;
     cats.forEach(c => {
@@ -266,7 +263,7 @@ function updateKPIs(data) {
 }
 
 function filterAndRender() {
-    const branchFilter = document.getElementById("os-branch-filter")?.value || "ALL";
+    const branchFilter = state.getBranchId() || "ALL";
     const shopCatFilter = document.getElementById("os-shop-cat-filter")?.value || "";
     const categoryFilter = document.getElementById("os-category-filter")?.value || "";
     const kw = (document.getElementById("os-search")?.value || "").trim().toLowerCase();

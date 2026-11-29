@@ -161,6 +161,22 @@ table {
     border-spacing: 0;
 }
 
+/* Uniform 14px (0.875rem) Font Size across all ERP Data Tables */
+@media screen {
+    #view-container table:not(#receipt-print-area table) tbody td:not(.text-base):not(.text-lg):not(.text-xl):not(.text-2xl):not(.text-\[10px\]):not(.text-\[11px\]),
+    #view-container table:not(#receipt-print-area table) tbody td.text-xs,
+    #view-container table:not(#receipt-print-area table) tbody td > div.text-xs {
+        font-size: 0.875rem !important;
+        line-height: 1.35rem !important;
+    }
+
+    #view-container table:not(#receipt-print-area table) tbody td > span.text-\[11px\],
+    #view-container table:not(#receipt-print-area table) tbody td > div > span.text-\[11px\] {
+        font-size: 0.75rem !important;
+        line-height: 1rem !important;
+    }
+}
+
 tbody tr {
     border-bottom: 1px solid rgba(226, 232, 240, 0.8);
     transition: background-color 0.12s ease;

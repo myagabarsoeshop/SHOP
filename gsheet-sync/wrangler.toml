@@ -1,0 +1,22 @@
+# ==============================================================================
+# MYA GABAR SOE SILK HOUSE — GOOGLE SHEETS READ-ONLY SYNC WORKER
+# Worker Name: shop-sheet-sync (Separate from main `shop` ERP worker)
+# File: gsheet-sync/wrangler.toml
+# ==============================================================================
+
+name = "shop-sheet-sync"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 1. CLOUDFLARE D1 DATABASE BINDING (Shared Read-Only Access to shop-db)
+[[d1_databases]]
+binding = "DB"
+database_name = "shop-db"
+database_id = "c80bef7e-d6ce-4846-8a8e-f5b6902e563e"
+
+# 2. PUBLIC ENVIRONMENT VARIABLES (NEVER PUT SECRETS HERE - REPO IS PUBLIC)
+[vars]
+ENVIRONMENT = "production"
+SYNC_VERSION = "1.0.0"
+TIMEZONE_OFFSET_MINUTES = "390"
